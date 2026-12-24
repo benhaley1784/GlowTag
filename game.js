@@ -194,14 +194,19 @@ function draw(now) {
     const t = (now - tracer.at) / BEAM_MS;
     if (t >= 1) tracer = null;
     else {
-      const { x0, y0, x1, y1, c, soft } = tracer, f = 1 - t;
+      const { x0, y0, c, soft, bullet } = tracer, f = 1 - t;
+      let { x1, y1 } = tracer, sx = x0, sy = y0;
+      if (bullet) { // pistol: a short hot streak flying muzzle -> aim point in the first 60% of the shot
+        const k = Math.min(1, t / 0.6), k0 = Math.max(0, k - 0.35);
+        sx = x0 + (x1 - x0) * k0; sy = y0 + (y1 - y0) * k0; x1 = x0 + (x1 - x0) * k; y1 = y0 + (y1 - y0) * k;
+      }
       ctx.lineCap = 'round';
       const layers = soft ? [[4, 0.6, c]] : [[18, 0.22, c], [8, 0.55, c], [3, 1, '#fff']]; // glow, colour, hot core
       for (const [w, a, col] of layers) {
         ctx.globalAlpha = a * f; ctx.strokeStyle = col; ctx.lineWidth = w * (0.6 + 0.4 * f);
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(x1, y1); ctx.stroke();
       }
-      if (!soft) {
+      if (!soft && (!bullet || t >= 0.6)) {
         const g = ctx.createRadialGradient(x1, y1, 0, x1, y1, 14 + 30 * t);
         g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.35, c); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.globalAlpha = f; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x1, y1, 14 + 30 * t, 0, 7); ctx.fill();
@@ -229,12 +234,13 @@ function draw(now) {
 }
 // Every shot is visible: beam + flare + crosshair kick. Hide flashes keeps a thin, dim beam so you still see you fired.
 const BEAM_MS = 150;
-function muzzle() {
-  const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height * 0.6;
+// The camera decides the aim point (x1, y1: crosshair, or the target it hit); the gun's muzzle decides where the shot starts.
+function muzzle(x1 = innerWidth / 2, y1 = innerHeight / 2) {
+  const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height / 2;
   pulse($('crosshair'), 'kick');
   const holi = document.body.classList.contains('theme-holi'), c = holi ? '#ffb347' : '#3de8ff';
   holi ? addFx('flash', x, y, 150) : addFx('hit', x, y, 130, 3); // pistol: fire flash; laser: blue star
-  tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now(), c, soft: settings.noflash };
+  tracer = { x0: x, y0: y, x1, y1, at: performance.now(), c, soft: settings.noflash, bullet: holi };
 }
 // Small sparks where a missed shot lands, so a miss still feels like a shot.
 const missSparks = (x, y) => addFx('hit', x, y, 90) || parts.push(...Array.from({ length: 10 }, () => { const a = Math.random() * 7, v = 2 + Math.random() * 3; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, kind: 'spark', c: '#cfe', r: 2 }; }));
@@ -647,8 +653,10 @@ $('btnResume').onclick = () => { $('pause').classList.add('hidden'); fighting = 
 $('btnRestart').onclick = () => startSolo();
 $('btnPauseHome').onclick = () => goHome();
 function soloShot() {
-  play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(); vibrate(15);
-  const r = fire(solo, view, innerWidth), cx = innerWidth / 2, cy = innerHeight / 2, now = performance.now();
+  const a = aimAt(solo, view, innerWidth), p = a && project(a.t, view, innerWidth); // aim assist may hit a target just off-centre
+  const cx = p ? p.x : innerWidth / 2, cy = p ? innerHeight / 2 + p.y : innerHeight / 2, now = performance.now();
+  play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(cx, cy); vibrate(15);
+  const r = fire(solo, view, innerWidth);
   if (r?.kind !== 'pickup') setStreak(r ? streak + 1 : 0);
   if (r?.kind === 'pickup') { sound('pickup'); big(`+${SOLO.pickupHp} HEALTH`); }
   else if (r) {
@@ -895,7 +903,7 @@ requestAnimationFrame(loop);
 // Test hook (?test): game state, a fake pose (the fake camera has no person), and a local PeerJS server (?test&peer=PORT).
 const QS = new URLSearchParams(location.search);
 if (QS.has('test')) {
-  window.gt = { get solo() { return solo; }, get fighting() { return fighting; }, get hp() { return hp; }, look, view, SOLO, pose: null };
+  window.gt = { get solo() { return solo; }, get fighting() { return fighting; }, get hp() { return hp; }, look, view, SOLO, pose: null, get tracer() { return tracer; } };
   if (QS.get('peer')) Object.assign(PEER_OPTS, { host: 'localhost', port: +QS.get('peer'), path: '/', secure: false, config: { iceServers: [] } });
 }
 show(ROOM_RE.test(roomParam) ? 'duel' : 'home');

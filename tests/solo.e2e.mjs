@@ -98,5 +98,22 @@ await p.screenshot({ path: path.join(shotsDir, 'holi-solo-hud.png') });
 await p.evaluate(() => { gt.solo.targets = []; });
 await p.waitForFunction(() => gt.solo.wave === 2 && gt.solo.targets.length === 4, null, { timeout: 4000 });
 
+// shots start at the gun's muzzle and fly to the target actually hit (aim assist: slightly off-centre), both guns
+for (const theme of ['holi', 'scifi']) {
+  p = await page(theme, true);
+  await p.click('#btnPlay'); await p.click('#btnSolo');
+  await p.waitForFunction(() => gt.solo.targets.length === 3, null, { timeout: 5000 });
+  await p.evaluate(() => { gt.solo.targets.forEach(t => t.vyaw = 0); const t = gt.solo.targets[0]; gt.look.yaw = t.yaw - 7; gt.look.pitch = t.pitch + 3; });
+  await p.waitForTimeout(700); // view glides onto the offset aim
+  await p.evaluate(() => document.getElementById('fire').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  const r = await p.evaluate(() => { const m = document.getElementById('muzzle').getBoundingClientRect(); return { tr: gt.tracer, mx: m.left + m.width / 2, my: m.top + m.height / 2, score: gt.solo.score }; });
+  assert.ok(r.score > 0, theme + ': off-centre hit counts');
+  assert.ok(Math.hypot(r.tr.x0 - r.mx, r.tr.y0 - r.my) < 25, theme + ': shot starts at the muzzle'); // recoil may move it a little
+  assert.ok(r.tr.y0 > 360 + 60, theme + ': muzzle is below the crosshair, not the screen centre');
+  assert.ok(Math.abs(r.tr.x1 - 200) > 15, theme + ': shot flies to the target, not the screen centre');
+  await p.waitForTimeout(40);
+  await p.screenshot({ path: path.join(shotsDir, theme + '-solo-offaim-fire.png') });
+}
+
 assert.deepEqual(errors, [], 'no page errors');
 console.log('solo e2e ok'); await b.close(); srv.close();

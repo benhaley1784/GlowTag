@@ -170,9 +170,9 @@ small { opacity: .75; }
 #gunImg { display: block; width: 100%; }
 #gunImg { filter: drop-shadow(0 0 6px rgba(0,0,0,.6)); }
 #gun.go { animation: recoil .12s ease-out; }
-@keyframes recoil { 40% { transform: translateX(calc(-1 * var(--mx))) translateY(18px) scale(1.04); } }
+@keyframes recoil { 40% { transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)) translateY(18px) scale(1.04); } }
 #gun.reload { animation: reload 2s ease-in-out; }
-@keyframes reload { 20%, 80% { transform: translateX(calc(-1 * var(--mx))) translateY(45%) rotate(-12deg); } }
+@keyframes reload { 20%, 80% { transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)) translateY(45%) rotate(-12deg); } }
 /* Muzzle flash sits on the barrel tip of the supplied pistol image. */
 #muzzle { position: absolute; left: var(--mx, 52.3%); top: var(--my, 1%); width: 90px; height: 90px; transform: translate(-50%, -65%); opacity: 0;
   background: radial-gradient(circle, #fff 0 12%, #ffef7a 22%, #ff9d00 40%, transparent 62%);
@@ -214,9 +214,12 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 #fight.solo { touch-action: none; }
 #fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
 #ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
-/* gun: two-handed first-person art; the barrel tip (--mx of the image width) sits right under the crosshair */
-#gun { --mx: 60.4%; --my: 32%; width: min(118vw, 560px); transform: translateX(calc(-1 * var(--mx))); bottom: -13vh; }
-.theme-holi #gun { --mx: 59%; --my: 22%; }
+/* Gun: the art is drawn aiming up-left along its barrel. Root cause of "pointing elsewhere": the rear of the gun was
+   centred under the crosshair, so the barrel aimed left of it. Now the muzzle tip (--mx, --my of the image) is placed
+   down-right of the crosshair along the barrel's own slope (--ax = dx/dy), so the barrel line runs through the crosshair. */
+#gun { --mx: 43.6%; --my: 4.8%; --rot: 18deg; --ax: 0.45; --dy: 17vh; transform-origin: var(--mx) var(--my); width: min(118vw, 560px); bottom: auto;
+  left: calc(50% + var(--dy) * var(--ax)); top: calc(50% + var(--dy)); transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)); }
+.theme-holi #gun { --mx: 46%; --my: 5.7%; --ax: 0.53; } /* slopes after the 18deg tilt: tan(42-18), tan(46-18) */
 #crosshair.kick { animation: kick .12s ease-out; }
 @keyframes kick { 40% { transform: translate(-50%, -50%) scale(1.35); } }
 .solo #timer, .solo #hint { display: none; }
@@ -422,5 +425,5 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 /* hurt: red edges (dark dim with Hide flashes, set in section 2) */
 #flash { box-shadow: inset 0 0 110px 45px rgba(255, 30, 60, .85); }
 .noflash #flash { box-shadow: inset 0 0 90px 40px rgba(0, 0, 0, .75); }
-#muzzle { width: 120px; height: 120px; background: radial-gradient(circle, #fff 0 12%, #9ff6ff 24%, #22d3ff 42%, transparent 64%); }
+#muzzle { width: 120px; height: 120px; transform: translate(-50%, -50%); background: radial-gradient(circle, #fff 0 12%, #9ff6ff 24%, #22d3ff 42%, transparent 64%); }
 .theme-holi #muzzle { background: radial-gradient(circle, #fff 0 12%, #ffd0e8 24%, #ff4fa3 42%, transparent 64%); }
