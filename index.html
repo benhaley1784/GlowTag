@@ -8,6 +8,7 @@
 <meta name="referrer" content="no-referrer">
 <title>GlowTag</title>
 <link rel="stylesheet" href="style.css">
+<link rel="preload" href="fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 </head>
@@ -17,37 +18,87 @@
 <div id="flash"></div>
 <div id="bigtext"></div>
 
-<section id="home" class="screen">
+<!-- ============ MENUS ============ -->
+<section id="home" class="screen menu">
+  <button id="btnSettings" class="icon corner-r" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/></svg></button>
   <p id="inapp" class="banner hidden">Camera may not work here. Tap ⋮ and choose <b>Open in browser</b>.</p>
-  <h1>GLOWTAG</h1>
-  <p>Shoot your friend.<br>Loser does the dare.</p>
-  <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
-  <button id="btnCreate">CREATE A MATCH</button>
-  <div class="row"><input id="joinCode" placeholder="CODE" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="btnJoin" class="small">JOIN</button></div>
-  <div class="row">
-    <button id="btnPractice" class="small ghost">Practice</button>
-    <button id="btnProfile" class="small ghost">Profile</button>
+  <h1 class="logo">GLOW<span>TAG</span></h1>
+  <div class="weapon">
+    <img id="homeGun" src="art/gun-neon.png" alt="">
+    <p class="tag"><b id="gunName">PULSE-6</b><small>6 rounds · 2 s reload</small></p>
   </div>
-  <div class="row opts">
-    <label><input type="radio" name="theme" value="holi"> Holi</label>
-    <label><input type="radio" name="theme" value="scifi" checked> Sci-Fi</label>
-    <label><input type="checkbox" id="optSound" checked> Sound</label>
-    <label><input type="checkbox" id="optVibe" checked> Vibrate</label>
+  <button id="btnProfile" class="strip panel" aria-label="Open profile">
+    <span><small>STREAK</small><b id="homeStreak">0</b></span>
+    <span><small>BEST WAVE</small><b id="homeBest">0</b></span>
+    <span><small>WINS</small><b id="homeWins">0</b></span>
+  </button>
+  <div class="dock">
+    <button id="btnPlay" class="btn go big">PLAY</button>
+    <small>no login · no money · nothing is uploaded · v<span id="ver"></span></small>
   </div>
-  <small>no login · no money · nothing is uploaded · v<span id="ver"></span></small>
 </section>
 
-<section id="safety" class="screen">
-  <h2>Play safe</h2>
-  <ul>
-    <li>Look up from your phone often.</li>
-    <li>Play in an open, safe space. You never need to run.</li>
-    <li>Never play near roads, stairs or water.</li>
-    <li>Only aim at friends who are playing. Never at strangers.</li>
-    <li>Dares can always be skipped. No penalty.</li>
-    <li>Nothing from your camera or microphone leaves your phone.</li>
-  </ul>
-  <button id="btnSafe">I'LL PLAY SAFE</button>
+<section id="mode" class="screen menu">
+  <button class="icon back" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></button>
+  <h2 class="title">CHOOSE MODE</h2>
+  <button id="btnSolo" class="card panel">
+    <b>SOLO</b><span>Clear waves of targets around you. No friend needed.</span>
+    <em id="soloBest">Best wave 0</em><small class="warnc">Coming in the next update</small>
+  </button>
+  <button id="btnDuel" class="card panel duel">
+    <b>DUEL</b><span>Tag a friend through your cameras. Loser does the dare.</span>
+    <em>With a friend</em>
+  </button>
+</section>
+
+<section id="duel" class="screen menu">
+  <button class="icon back" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></button>
+  <h2 class="title">DUEL</h2>
+  <div class="panel form">
+    <label for="name">YOUR NAME</label>
+    <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
+  </div>
+  <div class="panel form">
+    <label for="joinCode">GOT A CODE?</label>
+    <div class="row"><input id="joinCode" placeholder="CODE" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="btnJoin" class="btn info">JOIN</button></div>
+  </div>
+  <div class="dock">
+    <button id="btnPractice" class="btn ghost">PRACTICE ALONE</button>
+    <button id="btnCreate" class="btn go big">CREATE A MATCH</button>
+  </div>
+</section>
+
+<section id="settings" class="screen menu">
+  <button class="icon back" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></button>
+  <h2 class="title">SETTINGS</h2>
+  <div class="panel list">
+    <label class="opt">Sound <input type="checkbox" id="optSound" checked></label>
+    <label class="opt">Haptics <input type="checkbox" id="optVibe" checked></label>
+    <label class="opt">Hide flashes <input type="checkbox" id="optNoFlash"></label>
+    <div class="opt">Theme <span class="seg">
+      <label><input type="radio" name="theme" value="scifi" checked><b>NEON</b></label>
+      <label><input type="radio" name="theme" value="holi"><b>HOLI</b></label></span></div>
+    <label class="opt">Language <select id="optLang"><option value="en">English</option></select></label>
+  </div>
+  <button id="btnRules" class="btn info">SAFETY RULES</button>
+  <p class="note panel">Nothing from your camera leaves your phone.</p>
+  <small>GlowTag v<span id="ver2"></span></small>
+</section>
+
+<section id="safety" class="screen menu">
+  <div class="panel modal">
+    <h2 class="title warnc">PLAY SAFE</h2>
+    <ol>
+      <li>Play in an open, well-lit space, clear of stairs, traffic and water.</li>
+      <li>Have permission to play, and make sure people nearby know.</li>
+      <li>Never run or climb. Never play near roads, or while driving or cycling.</li>
+      <li>Flashing lights may trigger seizures. Stop if you feel unwell.</li>
+    </ol>
+  </div>
+  <div class="dock row2">
+    <button id="btnSafeBack" class="btn ghost">BACK</button>
+    <button id="btnSafe" class="btn go">I AGREE</button>
+  </div>
 </section>
 
 <section id="lobby" class="screen">

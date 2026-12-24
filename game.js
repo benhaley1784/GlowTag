@@ -14,7 +14,7 @@ const sampler = document.createElement('canvas').getContext('2d', { willReadFreq
 // ---------- local storage (never leaves the phone) ----------
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('gt.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('gt.' + k, JSON.stringify(v)); } catch { /* private mode: play still works */ } };
-const settings = { name: '', theme: 'scifi', sound: true, vibe: true, safe: false, ...load('settings', {}) };
+const settings = { name: '', theme: 'scifi', sound: true, vibe: true, noflash: false, lang: 'en', safe: false, ...load('settings', {}) };
 const profile = load('profile', {});
 const saveSettings = () => save('settings', settings);
 
@@ -29,6 +29,7 @@ let dareIdx = 0, bo = 1, myWins = 0, frWins = 0, seriesOver = true, roundNo = 0,
 let wantAgain = false, friendWantsAgain = false, friendGone = false, guard = shotGuard();
 
 function show(id) {
+  if (id === 'home') homeStats();
   screen = id;
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
 }
@@ -562,8 +563,27 @@ function goHome() {
 function safeFirst(action) {
   settings.name = cleanName($('name').value); $('name').value = settings.name; saveSettings();
   if (settings.safe) return action();
+  showSafety(action);
+}
+// Safety rules: on first launch, before any camera use, and from Settings. `then` runs after I AGREE.
+let safetyBack = 'home';
+function showSafety(then = () => show(safetyBack)) {
+  if (screen !== 'safety') safetyBack = screen;
+  $('btnSafe').onclick = () => { settings.safe = true; saveSettings(); then(); };
   show('safety');
-  $('btnSafe').onclick = () => { settings.safe = true; saveSettings(); action(); };
+}
+$('btnSafeBack').onclick = () => show(safetyBack);
+const BACK = { mode: 'home', duel: 'mode', settings: 'home' };
+document.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => show(BACK[screen] ?? 'home'); });
+$('btnPlay').onclick = () => show('mode');
+$('btnDuel').onclick = () => show('duel');
+$('btnSolo').disabled = true; // phase 2
+$('btnSettings').onclick = () => show('settings');
+$('btnRules').onclick = () => showSafety();
+function homeStats() {
+  const best = load('solo', {}).bestWave ?? 0;
+  $('homeStreak').textContent = profile.dayStreak ?? 0; $('homeWins').textContent = profile.wins ?? 0;
+  $('homeBest').textContent = best; $('soloBest').textContent = 'Best wave ' + best;
 }
 $('btnCreate').onclick = () => safeFirst(async () => { if (await startCamera()) host(); });
 $('btnJoin').onclick = () => {
@@ -600,8 +620,11 @@ document.addEventListener('visibilitychange', async () => {
 
 // Settings
 const applyTheme = () => {
-  document.body.className = 'theme-' + settings.theme;
-  $('gunImg').src = `art/gun-${settings.theme === 'holi' ? 'holi' : 'neon'}.png`;
+  const holi = settings.theme === 'holi';
+  document.body.classList.toggle('theme-holi', holi); document.body.classList.toggle('theme-scifi', !holi);
+  document.body.classList.toggle('noflash', settings.noflash);
+  $('gunImg').src = $('homeGun').src = `art/gun-${holi ? 'holi' : 'neon'}.png`;
+  $('gunName').textContent = holi ? 'BLOOM-6' : 'PULSE-6';
 };
 document.querySelectorAll('input[name=theme]').forEach(r => {
   r.checked = r.value === settings.theme;
@@ -610,13 +633,16 @@ document.querySelectorAll('input[name=theme]').forEach(r => {
 $('optSound').checked = settings.sound; $('optSound').onchange = e => { settings.sound = e.target.checked; saveSettings(); };
 $('optVibe').checked = settings.vibe; $('optVibe').onchange = e => { settings.vibe = e.target.checked; saveSettings(); };
 $('name').value = settings.name;
+$('optNoFlash').checked = settings.noflash; $('optNoFlash').onchange = e => { settings.noflash = e.target.checked; applyTheme(); saveSettings(); };
+$('optLang').value = settings.lang; $('optLang').onchange = e => { settings.lang = e.target.value; saveSettings(); }; // strings arrive in phase 4
 applyTheme();
 
-$('ver').textContent = VERSION;
+$('ver').textContent = $('ver2').textContent = VERSION;
 DARES.forEach((d, i) => $('dareSel').add(new Option(d, i)));
 $('dareSel').add(new Option('Surprise me', ''), 0);
 $('dareSel').value = '';
 if (/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent)) $('inapp').classList.remove('hidden');
 const roomParam = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
 if (ROOM_RE.test(roomParam)) $('joinCode').value = roomParam; // camera needs a tap, so the player still taps JOIN
-show('home');
+show(ROOM_RE.test(roomParam) ? 'duel' : 'home');
+if (!settings.safe) showSafety();

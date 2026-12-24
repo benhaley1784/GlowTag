@@ -1,19 +1,104 @@
-/* ---------- themes: Sci-Fi = dark neon grid, sharp and techy. Holi = colour powder, round and playful. ---------- */
-.theme-scifi {
-  --a: #0ff; --b: #f0f; --font: ui-monospace, 'Courier New', monospace;
-  --menu: linear-gradient(rgba(0, 255, 255, .08) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(0, 255, 255, .08) 1px, transparent 1px) 0 0 / 28px 28px, rgba(2, 4, 20, .9);
-  --btn-bg: rgba(0, 255, 255, .06); --btn-border: 2px solid #0ff; --btn-radius: 2px; --btn-shadow: 0 0 14px rgba(0, 255, 255, .6), inset 0 0 10px rgba(0, 255, 255, .25);
-  --bar: linear-gradient(90deg, #f0f, #0ff); --bar-h: 8px;
-}
-.theme-holi {
-  --a: #ffd400; --b: #ff2fa8; --font: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
-  --menu: radial-gradient(circle at 12% 18%, rgba(255, 47, 168, .65), transparent 32%), radial-gradient(circle at 88% 12%, rgba(255, 212, 0, .6), transparent 30%),
-          radial-gradient(circle at 15% 88%, rgba(46, 232, 107, .6), transparent 32%), radial-gradient(circle at 90% 82%, rgba(47, 140, 255, .6), transparent 32%),
-          radial-gradient(circle at 50% 50%, rgba(255, 122, 0, .35), transparent 40%), rgba(45, 8, 45, .82);
-  --btn-bg: linear-gradient(135deg, #ff2fa8, #ff7a00); --btn-border: 3px solid #fff; --btn-radius: 40px; --btn-shadow: 0 6px 0 rgba(0, 0, 0, .35);
-  --bar: linear-gradient(90deg, #ff2fa8, #ff7a00, #ffd400, #2ee86b, #2f8cff); --bar-h: 14px;
-}
+/* ==================== 1. FONTS (bundled, work offline) ==================== */
+@font-face { font-family: 'Chakra Petch'; font-weight: 700; font-style: normal; font-display: swap; src: url(fonts/chakra-petch-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 700; font-style: italic; font-display: swap; src: url(fonts/chakra-petch-latin-700-italic.woff2) format('woff2'); }
+@font-face { font-family: 'Rajdhani'; font-weight: 500; font-display: swap; src: url(fonts/rajdhani-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Rajdhani'; font-weight: 700; font-display: swap; src: url(fonts/rajdhani-latin-700-normal.woff2) format('woff2'); }
 
+/* ==================== 2. TOKENS: every colour, size and duration lives here ==================== */
+:root {
+  /* colour roles, same meaning everywhere */
+  --go: #3dff8f; --info: #22e6ff; --danger: #ff2e88; --warn: #ffb020;
+  --navy: #060a1e; --navy-2: #0d1433; --navy-3: #17204a; --ink: #eef3ff; --dim: #9aa6c8;
+  /* type */
+  --display: 'Chakra Petch', 'Noto Sans Devanagari', 'Noto Sans Telugu', system-ui, sans-serif;
+  --body: 'Rajdhani', 'Noto Sans Devanagari', 'Noto Sans Telugu', system-ui, sans-serif;
+  /* shape + size */
+  --cut: 12px; --cut-s: 7px; --tap: 56px; --tap-big: 68px; --gap: 12px; --pad: 18px; --maxw: 420px;
+  /* motion (all under 300 ms) */
+  --t-press: 80ms; --t-mid: 200ms; --t-slide: 260ms;
+  --safe-t: max(14px, env(safe-area-inset-top)); --safe-b: max(16px, env(safe-area-inset-bottom));
+}
+.theme-scifi { --a: #22e6ff; --b: #ff2e88; --accents: #22e6ff, #ff2e88;
+  --menu: linear-gradient(rgba(34, 230, 255, .06) 1px, transparent 1px) 0 0 / 28px 28px, linear-gradient(90deg, rgba(34, 230, 255, .06) 1px, transparent 1px) 0 0 / 28px 28px,
+          radial-gradient(ellipse at 50% 30%, #13205a 0, var(--navy) 70%); }
+.theme-holi { --a: #ffb51f; --b: #ff4fa3; --accents: #ffb51f, #ff4fa3, #3ddc6e, #3b8cff;
+  --menu: radial-gradient(circle at 10% 15%, rgba(255, 79, 163, .35), transparent 30%), radial-gradient(circle at 92% 10%, rgba(255, 181, 31, .32), transparent 28%),
+          radial-gradient(circle at 12% 90%, rgba(61, 220, 110, .3), transparent 30%), radial-gradient(circle at 90% 85%, rgba(59, 140, 255, .32), transparent 30%), var(--navy); }
+/* legacy names used by the match screens (restyled in phase 3) */
+body { --font: var(--body); --btn-bg: rgba(34, 230, 255, .08); --btn-border: 2px solid var(--a); --btn-radius: 0; --btn-shadow: none; --bar: linear-gradient(90deg, var(--b), var(--a)); --bar-h: 10px; }
+
+/* ==================== 3. COMPONENTS: chamfered panels + buttons ==================== */
+.panel, .btn, button, .button, input, select { --c: var(--cut);
+  clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c)); }
+.panel { position: relative; background: linear-gradient(160deg, var(--navy-3), var(--navy-2)); padding: 14px var(--pad); width: min(100%, var(--maxw)); text-align: left; }
+.panel::before { content: ''; position: absolute; left: var(--cut); top: 0; width: 64px; height: 4px; background: var(--a); transform: skewX(-40deg); } /* slanted accent strip */
+.btn { font: italic 700 20px/1 var(--display); letter-spacing: 1.5px; text-transform: uppercase; border: 0; box-shadow: none; color: var(--navy); min-height: var(--tap); }
+.btn.go { background: var(--go); }
+.btn.info { background: var(--info); }
+.btn.danger { background: var(--danger); color: #fff; }
+.btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--dim); }
+.btn.big { min-height: var(--tap-big); font-size: 26px; width: min(100%, var(--maxw)); }
+.btn:focus-visible, .icon:focus-visible, .card:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
+.icon { position: absolute; top: var(--safe-t); width: 48px; height: 48px; min-width: 0; min-height: 0; padding: 10px; background: var(--navy-3); border: 0; box-shadow: none; color: var(--info); --c: var(--cut-s); }
+.icon svg { width: 100%; height: 100%; }
+.icon.back { left: max(12px, env(safe-area-inset-left)); }
+.icon.corner-r { right: max(12px, env(safe-area-inset-right)); }
+.title { font: italic 700 28px var(--display); letter-spacing: 2px; margin: 0; }
+.warnc { color: var(--warn); }
+
+/* menu layout: content from the top, primary action docked at the bottom (thumb zone) */
+.screen.menu { justify-content: flex-start; padding: calc(var(--safe-t) + 58px) var(--pad) var(--safe-b); font-family: var(--body); }
+.screen.menu > :first-child, .screen.menu > :last-child { margin: 0; }
+.screen.menu.on > * { animation: slidein var(--t-slide) ease-out both; }
+@keyframes slidein { from { opacity: 0; transform: translateY(14px); } }
+.dock { margin-top: auto !important; width: min(100%, var(--maxw)); display: flex; flex-direction: column; gap: 10px; align-items: center; padding-top: 12px; }
+.dock.row2 { flex-direction: row; } .dock.row2 .btn { flex: 1; min-width: 0; }
+
+.screen h1.logo { font: italic 700 clamp(40px, 13vw, 56px) var(--display); letter-spacing: 3px; color: var(--ink); text-shadow: 0 0 18px var(--a); }
+.logo span { color: var(--a); }
+.theme-holi .screen h1.logo { background: none; color: var(--ink); filter: none; text-shadow: 3px 3px 0 var(--b); }
+.weapon { position: relative; width: min(100%, var(--maxw)); display: flex; flex-direction: column; align-items: center; }
+.weapon img { width: min(78vw, 320px); max-height: 34vh; object-fit: contain; filter: drop-shadow(0 0 16px var(--a)); }
+.tag { margin: -8px 0 0; padding: 6px 22px; background: var(--b); color: #fff; transform: skewX(-14deg); display: flex; flex-direction: column; align-items: center; }
+.tag b { font: italic 700 22px var(--display); letter-spacing: 3px; } .tag small { opacity: .9; font-size: 13px; }
+.strip { display: flex; justify-content: space-around; min-width: 0; min-height: 0; border: 0; box-shadow: none; color: var(--ink); font: 500 13px var(--body); }
+.strip span { display: flex; flex-direction: column; align-items: center; gap: 2px; } .strip small { color: var(--dim); letter-spacing: 1.5px; }
+.strip b { font: 700 24px var(--display); color: var(--info); }
+
+.card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 22px var(--pad) 18px; min-height: 150px; border: 0; box-shadow: none; color: var(--ink); --c: 18px;
+  transition: transform var(--t-press); cursor: pointer; }
+.card b { font: italic 700 40px/1 var(--display); letter-spacing: 3px; color: var(--go); }
+.card.duel b { color: var(--info); } .card.duel::before { background: var(--b); }
+.card span { font: 500 17px var(--body); color: var(--ink); text-align: left; }
+.card em { font: italic 700 15px var(--display); color: var(--dim); }
+.card small { font-size: 13px; }
+.card:disabled { opacity: .6; }
+
+.form { display: flex; flex-direction: column; gap: 8px; }
+.form label, .opt { font: 700 13px var(--display); letter-spacing: 2px; color: var(--dim); }
+.form input { width: 100%; }
+.form .row { flex-wrap: nowrap; } .form .row input { flex: 1; min-width: 0; } .form .row .btn { min-width: 96px; }
+.list { display: flex; flex-direction: column; padding: 6px var(--pad); }
+.opt { display: flex; justify-content: space-between; align-items: center; min-height: var(--tap); border-bottom: 1px solid var(--navy-3); font-size: 15px; color: var(--ink); }
+.opt:last-child { border: 0; }
+.opt input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--go); }
+.opt select { --c: var(--cut-s); padding: 8px; font-size: 16px; }
+.seg { display: flex; gap: 4px; }
+.seg input { position: absolute; opacity: 0; }
+.seg b { display: block; padding: 10px 14px; background: var(--navy); color: var(--dim); font: italic 700 15px var(--display); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.seg input:checked + b { background: var(--info); color: var(--navy); }
+.seg input:focus-visible + b { outline: 2px solid var(--ink); }
+.note { color: var(--go); font: 500 16px var(--body); } .note::before { background: var(--go); }
+.modal { margin-top: auto !important; }
+.modal::before { background: var(--warn); width: 90px; }
+.modal ol { padding-left: 22px; margin: 10px 0 0; max-width: none; font: 500 18px/1.35 var(--body); display: flex; flex-direction: column; gap: 10px; }
+.screen.menu > small { color: var(--dim); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
+/* Hide flashes: no screen or muzzle flashes; hits dim instead (phase 3 extends this) */
+.noflash #flash, .noflash #muzzle { display: none; }
+
+/* ==================== 4. BASE + MATCH SCREENS ==================== */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font: 16px var(--font); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 #cam, #overlay { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -41,8 +126,8 @@ ul { text-align: left; max-width: 360px; line-height: 1.5; padding-left: 20px; m
 
 button, .button { min-width: 200px; min-height: 54px; padding: 0 18px; border: var(--btn-border); border-radius: var(--btn-radius); background: var(--btn-bg); color: #fff;
   font: 700 18px var(--font); box-shadow: var(--btn-shadow); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; letter-spacing: 1px;
-  transition: transform .06s, filter .06s; cursor: pointer; }
-.theme-scifi button { text-transform: uppercase; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+  transition: transform var(--t-press), filter var(--t-press); cursor: pointer; }
+button, .button { text-transform: uppercase; font-family: var(--display); }
 button:active, .button:active { transform: scale(.93); filter: brightness(1.4); }
 button:disabled { opacity: .35; }
 button.small, .button.small { min-width: 96px; min-height: 46px; font-size: 15px; }
@@ -118,3 +203,9 @@ small { opacity: .75; }
 #bigtext.go { animation: fade 1.2s; }
 body.shake #fight { animation: shake .15s; }
 @keyframes shake { 25% { transform: translate(4px, -3px); } 75% { transform: translate(-4px, 3px); } }
+
+/* ==================== 5. MENU OVERRIDES of the base rules above ==================== */
+input[type=checkbox], input[type=radio] { clip-path: none; }
+.menu input:not([type=checkbox]):not([type=radio]), .menu select { border-radius: 0; background: var(--navy); }
+.menu #name { width: 100%; }
+.card, .strip { text-transform: none; }
