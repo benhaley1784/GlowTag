@@ -194,10 +194,10 @@ function draw(now) {
     const t = (now - tracer.at) / BEAM_MS;
     if (t >= 1) tracer = null;
     else {
-      const { x0, y0, c, soft, bullet } = tracer, f = 1 - t;
+      const { x0, y0, c, soft, trail } = tracer, f = 1 - t;
       let { x1, y1 } = tracer, sx = x0, sy = y0;
-      if (bullet) { // pistol: a short hot streak flying muzzle -> aim point in the first 60% of the shot
-        const k = Math.min(1, t / 0.6), k0 = Math.max(0, k - 0.35);
+      { // the shot visibly flies muzzle -> aim point in the first 60% (laser: long trail, pistol: short streak)
+        const k = Math.min(1, t / 0.6), k0 = Math.max(0, k - trail);
         sx = x0 + (x1 - x0) * k0; sy = y0 + (y1 - y0) * k0; x1 = x0 + (x1 - x0) * k; y1 = y0 + (y1 - y0) * k;
       }
       ctx.lineCap = 'round';
@@ -206,7 +206,7 @@ function draw(now) {
         ctx.globalAlpha = a * f; ctx.strokeStyle = col; ctx.lineWidth = w * (0.6 + 0.4 * f);
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(x1, y1); ctx.stroke();
       }
-      if (!soft && (!bullet || t >= 0.6)) {
+      if (!soft && t >= 0.6) {
         const g = ctx.createRadialGradient(x1, y1, 0, x1, y1, 14 + 30 * t);
         g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.35, c); g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.globalAlpha = f; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x1, y1, 14 + 30 * t, 0, 7); ctx.fill();
@@ -233,14 +233,14 @@ function draw(now) {
   ctx.globalAlpha = 1;
 }
 // Every shot is visible: beam + flare + crosshair kick. Hide flashes keeps a thin, dim beam so you still see you fired.
-const BEAM_MS = 150;
+const BEAM_MS = 220;
 // The camera decides the aim point (x1, y1: crosshair, or the target it hit); the gun's muzzle decides where the shot starts.
 function muzzle(x1 = innerWidth / 2, y1 = innerHeight / 2) {
   const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height / 2;
   pulse($('crosshair'), 'kick');
   const holi = document.body.classList.contains('theme-holi'), c = holi ? '#ffb347' : '#3de8ff';
   holi ? addFx('flash', x, y, 150) : addFx('hit', x, y, 130, 3); // pistol: fire flash; laser: blue star
-  tracer = { x0: x, y0: y, x1, y1, at: performance.now(), c, soft: settings.noflash, bullet: holi };
+  tracer = { x0: x, y0: y, x1, y1, at: performance.now(), c, soft: settings.noflash, trail: holi ? 0.35 : 0.7 };
 }
 // Small sparks where a missed shot lands, so a miss still feels like a shot.
 const missSparks = (x, y) => addFx('hit', x, y, 90) || parts.push(...Array.from({ length: 10 }, () => { const a = Math.random() * 7, v = 2 + Math.random() * 3; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, kind: 'spark', c: '#cfe', r: 2 }; }));

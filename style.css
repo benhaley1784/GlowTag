@@ -156,11 +156,7 @@ small { opacity: .75; }
 
 #crosshair { position: fixed; left: 50%; top: 50%; width: 56px; height: 56px; transform: translate(-50%, -50%); pointer-events: none; z-index: 3; transition: transform .1s; }
 #crosshair i { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--a); }
-.theme-scifi #crosshair { border: 3px solid; border-color: #0ff transparent; border-radius: 6px; filter: drop-shadow(0 0 6px #0ff); }
-.theme-holi #crosshair { border: 5px dotted #ff2fa8; border-radius: 50%; }
 #crosshair.on { transform: translate(-50%, -50%) scale(1.3); filter: drop-shadow(0 0 8px #f00); }
-.theme-scifi #crosshair.on { border-color: #ff3b3b transparent; } /* keep the brackets, just red */
-.theme-holi #crosshair.on { border-color: #ff3b3b; }
 #crosshair.on i { background: #ff3b3b; }
 
 #hint { position: fixed; left: 50%; top: calc(50% + 52px); transform: translateX(-50%); z-index: 3; margin: 0; white-space: nowrap; font-size: 17px; font-weight: 700; pointer-events: none; }
@@ -214,12 +210,11 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 #fight.solo { touch-action: none; }
 #fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
 #ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
-/* Gun: the art is drawn aiming up-left along its barrel. Root cause of "pointing elsewhere": the rear of the gun was
-   centred under the crosshair, so the barrel aimed left of it. Now the muzzle tip (--mx, --my of the image) is placed
-   down-right of the crosshair along the barrel's own slope (--ax = dx/dy), so the barrel line runs through the crosshair. */
-#gun { --mx: 43.6%; --my: 4.8%; --rot: 18deg; --ax: 0.45; --dy: 17vh; transform-origin: var(--mx) var(--my); width: min(118vw, 560px); bottom: auto;
+/* Gun: art kept upright (not rotated), bottom-centre, with its barrel tip (--mx, --my of the image) straight below the
+   crosshair. Shots start at that tip and fly to the aim point. */
+#gun { --mx: 51%; --my: 39.5%; --rot: 0deg; --ax: 0; --dy: 20vh; transform-origin: var(--mx) var(--my); width: min(170vw, 800px); bottom: auto;
   left: calc(50% + var(--dy) * var(--ax)); top: calc(50% + var(--dy)); transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)); }
-.theme-holi #gun { --mx: 46%; --my: 5.7%; --ax: 0.53; } /* slopes after the 18deg tilt: tan(42-18), tan(46-18) */
+.theme-holi #gun { --mx: 46%; --my: 5.7%; --dy: 17vh; width: min(135vw, 640px); }
 #crosshair.kick { animation: kick .12s ease-out; }
 @keyframes kick { 40% { transform: translate(-50%, -50%) scale(1.35); } }
 .solo #timer, .solo #hint { display: none; }
