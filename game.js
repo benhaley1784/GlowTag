@@ -160,8 +160,12 @@ const THEME_FX = {
   holi: { colors: ['#ff2fa8', '#ffd400', '#2ee86b', '#2f8cff', '#ff7a00'], kind: 'powder' },
   scifi: { colors: ['#0ff', '#7af', '#f0f', '#fff'], kind: 'spark' },
 };
-let parts = [], tracer = null, drawn = false, floats = [];
+let parts = [], tracer = null, drawn = false, floats = [], fx = [];
+// Sprite-sheet effects cut from art/Sci-Fi Shooter VFX Sprite Sheet.png: 160px square frames in one row.
+const FX = { hit: { img: Object.assign(new Image(), { src: 'art/fx-hit.png' }), n: 7, ms: 260 }, flash: { img: Object.assign(new Image(), { src: 'art/fx-flash.png' }), n: 8, ms: 160 } };
+const addFx = (k, x, y, size, n = FX[k].n) => { if (!settings.noflash) fx.push({ k, x, y, size, n, at: performance.now() }); };
 function burst(x, y, big) {
+  addFx('hit', x, y, big ? 220 : 160);
   const fx = THEME_FX[document.body.classList.contains('theme-holi') ? 'holi' : 'scifi'];
   if (settings.noflash) { // Hide flashes: a soft tint instead of a burst
     fx.colors.slice(0, 3).forEach(c => parts.push({ x, y, vx: 0, vy: -0.2, life: 0.35, kind: 'powder', c, r: big ? 30 : 20 }));
@@ -177,7 +181,7 @@ function burst(x, y, big) {
 function draw(now) {
   const lockBox = screen === 'lock' && pose && now - poseAt < 500;
   const soloOn = solo && screen === 'fight';
-  if (!lockBox && !parts.length && !tracer && !soloOn && !floats.length) { if (drawn) { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; } return; }
+  if (!lockBox && !parts.length && !tracer && !soloOn && !floats.length && !fx.length) { if (drawn) { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; } return; }
   if (cv.width !== innerWidth || cv.height !== innerHeight) { cv.width = innerWidth; cv.height = innerHeight; }
   ctx.clearRect(0, 0, cv.width, cv.height); drawn = true;
   if (soloOn) drawSolo(now);
@@ -205,6 +209,11 @@ function draw(now) {
       ctx.globalAlpha = 1;
     }
   }
+  fx = fx.filter(e => now - e.at < FX[e.k].ms * e.n / FX[e.k].n);
+  for (const e of fx) {
+    const s = FX[e.k], i = Math.min(e.n - 1, (now - e.at) / s.ms * s.n | 0);
+    if (s.img.complete && s.img.naturalWidth) ctx.drawImage(s.img, i * 160, 0, 160, 160, e.x - e.size / 2, e.y - e.size / 2, e.size, e.size);
+  }
   for (const p of parts) {
     p.x += p.vx; p.y += p.vy; p.vx *= 0.9; p.vy = p.vy * 0.9 + (p.kind === 'powder' ? 0.15 : 0.3); p.life -= p.kind === 'powder' ? 0.022 : 0.045;
     ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c;
@@ -222,12 +231,13 @@ function draw(now) {
 const BEAM_MS = 150;
 function muzzle() {
   const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height * 0.6;
-  pulse($('muzzle')); pulse($('crosshair'), 'kick');
-  const c = document.body.classList.contains('theme-holi') ? '#ff4fa3' : '#3de8ff';
+  pulse($('crosshair'), 'kick');
+  const holi = document.body.classList.contains('theme-holi'), c = holi ? '#ffb347' : '#3de8ff';
+  holi ? addFx('flash', x, y, 150) : addFx('hit', x, y, 130, 3); // pistol: fire flash; laser: blue star
   tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now(), c, soft: settings.noflash };
 }
 // Small sparks where a missed shot lands, so a miss still feels like a shot.
-const missSparks = (x, y) => parts.push(...Array.from({ length: 10 }, () => { const a = Math.random() * 7, v = 2 + Math.random() * 3; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, kind: 'spark', c: '#cfe', r: 2 }; }));
+const missSparks = (x, y) => addFx('hit', x, y, 90) || parts.push(...Array.from({ length: 10 }, () => { const a = Math.random() * 7, v = 2 + Math.random() * 3; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, kind: 'spark', c: '#cfe', r: 2 }; }));
 
 // Average colour of a body box (between the given points), shrunk to avoid background.
 const regionColor = (idx, shrinkX, shrinkY) => {
@@ -859,7 +869,7 @@ function applyTheme(theme = settings.theme) {
   const holi = theme === 'holi';
   document.body.classList.toggle('theme-holi', holi); document.body.classList.toggle('theme-scifi', !holi);
   document.body.classList.toggle('noflash', settings.noflash);
-  $('gunImg').src = $('homeGun').src = `art/gun-${holi ? 'holi' : 'neon'}.png`;
+  $('gunImg').src = $('homeGun').src = `art/gun-${holi ? 'pistol' : 'laser'}.png`;
   $('gunName').textContent = holi ? 'BLOOM-6' : 'PULSE-6';
 }
 document.querySelectorAll('input[name=theme]').forEach(r => {

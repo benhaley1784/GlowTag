@@ -168,14 +168,13 @@ small { opacity: .75; }
 /* Gun: smaller, centred, never under the ammo button. */
 #gun { position: fixed; left: 50%; bottom: 0; width: min(66vw, 360px); transform: translateX(-50%); pointer-events: none; z-index: 2; }
 #gunImg { display: block; width: 100%; }
-.theme-scifi #gunImg { filter: drop-shadow(0 0 8px #0ff); }
-.theme-holi #gunImg { filter: drop-shadow(0 0 6px #ff2fa8) saturate(1.3); }
+#gunImg { filter: drop-shadow(0 0 6px rgba(0,0,0,.6)); }
 #gun.go { animation: recoil .12s ease-out; }
-@keyframes recoil { 40% { transform: translateX(-52%) translateY(18px) scale(1.04); } }
+@keyframes recoil { 40% { transform: translateX(calc(-1 * var(--mx))) translateY(18px) scale(1.04); } }
 #gun.reload { animation: reload 2s ease-in-out; }
-@keyframes reload { 20%, 80% { transform: translateX(-52%) translateY(45%) rotate(-12deg); } }
+@keyframes reload { 20%, 80% { transform: translateX(calc(-1 * var(--mx))) translateY(45%) rotate(-12deg); } }
 /* Muzzle flash sits on the barrel tip of the supplied pistol image. */
-#muzzle { position: absolute; left: 52.3%; top: 1%; width: 90px; height: 90px; transform: translate(-50%, -65%); opacity: 0;
+#muzzle { position: absolute; left: var(--mx, 52.3%); top: var(--my, 1%); width: 90px; height: 90px; transform: translate(-50%, -65%); opacity: 0;
   background: radial-gradient(circle, #fff 0 12%, #ffef7a 22%, #ff9d00 40%, transparent 62%);
   clip-path: polygon(50% 0, 60% 35%, 100% 30%, 66% 55%, 85% 100%, 50% 70%, 15% 100%, 34% 55%, 0 30%, 40% 35%); }
 #muzzle.go { animation: flashfx .14s ease-out; }
@@ -215,8 +214,9 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 #fight.solo { touch-action: none; }
 #fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
 #ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
-/* gun: big, front sight lined up under the crosshair (sight is at 52% of the image width) */
-#gun { width: min(68vw, 300px); transform: translateX(-52%); bottom: -2vh; }
+/* gun: two-handed first-person art; the barrel tip (--mx of the image width) sits right under the crosshair */
+#gun { --mx: 60.4%; --my: 32%; width: min(118vw, 560px); transform: translateX(calc(-1 * var(--mx))); bottom: -13vh; }
+.theme-holi #gun { --mx: 59%; --my: 22%; }
 #crosshair.kick { animation: kick .12s ease-out; }
 @keyframes kick { 40% { transform: translate(-50%, -50%) scale(1.35); } }
 .solo #timer, .solo #hint { display: none; }
