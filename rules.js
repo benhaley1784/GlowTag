@@ -114,6 +114,10 @@ export function recordMatch(p, { friend, result, dare, headshots }, now = new Da
   p.wins = (p.wins ?? 0) + (result === 'win'); p.losses = (p.losses ?? 0) + (result === 'lose');
   p.winStreak = result === 'win' ? (p.winStreak ?? 0) + 1 : 0;
   p.headshots = (p.headshots ?? 0) + headshots;
+  return bumpDay(p, now);
+}
+// Daily streak: shared by duel and solo, counts days in a row with at least one game.
+export function bumpDay(p, now = new Date()) {
   const today = dayKey(now), yesterday = dayKey(new Date(+now - 864e5));
   if (p.lastDay !== today) p.dayStreak = p.lastDay === yesterday ? (p.dayStreak ?? 0) + 1 : 1;
   p.lastDay = today;

@@ -38,7 +38,6 @@ assert.equal(await on(page), 'home', 'no safety after agreeing');
 
 // navigation
 await page.click('#btnPlay'); assert.equal(await on(page), 'mode');
-assert.equal(await page.isDisabled('#btnSolo'), true);
 await page.click('#btnDuel'); assert.equal(await on(page), 'duel');
 await page.click('#duel [data-back]'); assert.equal(await on(page), 'mode');
 await page.click('#mode [data-back]'); assert.equal(await on(page), 'home');

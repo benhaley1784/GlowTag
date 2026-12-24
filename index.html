@@ -43,7 +43,7 @@
   <h2 class="title">CHOOSE MODE</h2>
   <button id="btnSolo" class="card panel">
     <b>SOLO</b><span>Clear waves of targets around you. No friend needed.</span>
-    <em id="soloBest">Best wave 0</em><small class="warnc">Coming in the next update</small>
+    <em id="soloBest">Best wave 0</em>
   </button>
   <button id="btnDuel" class="card panel duel">
     <b>DUEL</b><span>Tag a friend through your cameras. Loser does the dare.</span>
@@ -73,6 +73,7 @@
   <h2 class="title">SETTINGS</h2>
   <div class="panel list">
     <label class="opt">Sound <input type="checkbox" id="optSound" checked></label>
+    <label class="opt">Volume <input type="range" id="optVol" min="0" max="1" step="0.1"></label>
     <label class="opt">Haptics <input type="checkbox" id="optVibe" checked></label>
     <label class="opt">Hide flashes <input type="checkbox" id="optNoFlash"></label>
     <div class="opt">Theme <span class="seg">
@@ -135,6 +136,11 @@
   <p id="hint">Point the camera at your friend</p>
   <div id="gun"><img id="gunImg" src="art/gun-neon.png" alt=""><span id="muzzle"></span></div>
   <button id="ammo">6/6<small>AMMO</small></button>
+  <button id="fire" class="btn danger" aria-label="Fire">FIRE</button>
+  <div id="tut" class="panel hidden">
+    <small id="tutStep"></small><h3 id="tutHead"></h3><p id="tutText"></p>
+    <div class="dock row2"><button id="tutSkip" class="btn ghost">SKIP</button><button id="tutNext" class="btn go">NEXT</button></div>
+  </div>
 </section>
 
 <section id="result" class="screen">

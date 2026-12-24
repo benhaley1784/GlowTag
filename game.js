@@ -1,4 +1,5 @@
-import { RULES, hitZone, rgbToHsv, targetCheck, lockQuality, outcome, validMsg, shotGuard, cleanName, recordMatch, titles, DARE_COUNT } from './rules.js';
+import { RULES, hitZone, rgbToHsv, targetCheck, lockQuality, outcome, validMsg, shotGuard, cleanName, recordMatch, bumpDay, titles, DARE_COUNT } from './rules.js';
+import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, wrap } from './solo.js';
 
 const VERSION = '0.8';
 const MP = 'vendor/mediapipe';
@@ -14,7 +15,7 @@ const sampler = document.createElement('canvas').getContext('2d', { willReadFreq
 // ---------- local storage (never leaves the phone) ----------
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('gt.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('gt.' + k, JSON.stringify(v)); } catch { /* private mode: play still works */ } };
-const settings = { name: '', theme: 'scifi', sound: true, vibe: true, noflash: false, lang: 'en', safe: false, ...load('settings', {}) };
+const settings = { name: '', theme: 'scifi', sound: true, vol: 0.8, vibe: true, noflash: false, lang: 'en', safe: false, ...load('settings', {}) };
 const profile = load('profile', {});
 const saveSettings = () => save('settings', settings);
 
@@ -53,34 +54,63 @@ document.addEventListener('pointerdown', initAudio, true);
 function play(name, maxS) {
   if (!settings.sound || !audio || !sfx[name]) return false;
   const s = audio.createBufferSource(), g = audio.createGain(), t = audio.currentTime;
-  s.buffer = sfx[name]; s.connect(g).connect(audio.destination);
-  if (maxS) { g.gain.setValueAtTime(1, t + maxS - 0.06); g.gain.linearRampToValueAtTime(0, t + maxS); s.start(t, 0, maxS); } else s.start(t);
+  s.buffer = sfx[name]; g.gain.value = settings.vol; s.connect(g).connect(audio.destination);
+  if (maxS) { g.gain.setValueAtTime(settings.vol, t + maxS - 0.06); g.gain.linearRampToValueAtTime(0, t + maxS); s.start(t, 0, maxS); } else s.start(t);
   return true;
 }
 function tone(freq, ms, type = 'square') {
   if (!settings.sound || !audio) return;
   try {
     const o = audio.createOscillator(), g = audio.createGain();
-    o.type = type; o.frequency.value = freq; g.gain.value = 0.08;
+    o.type = type; o.frequency.value = freq; g.gain.value = 0.08 * settings.vol;
     o.connect(g).connect(audio.destination); o.start();
     g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + ms / 1000); o.stop(audio.currentTime + ms / 1000);
   } catch { /* sound is optional */ }
 }
+// Generated sounds (no files): [wave, start Hz, end Hz, ms, volume]. 'noise' = filtered white noise.
+const SFX = {
+  click: ['square', 900, 700, 40, 0.05], confirm: ['triangle', 660, 990, 120, 0.09], fire: ['noise', 2400, 300, 110, 0.35],
+  hit: ['triangle', 900, 500, 90, 0.12], head: ['square', 1300, 2100, 150, 0.1], reload: ['sawtooth', 180, 420, 240, 0.06],
+  hurt: ['sawtooth', 220, 70, 260, 0.14], ko: ['sawtooth', 500, 35, 700, 0.18], win: ['triangle', 520, 1040, 500, 0.12],
+  lose: ['triangle', 420, 140, 650, 0.12], wave: ['square', 440, 880, 260, 0.07], pickup: ['sine', 600, 1400, 220, 0.12],
+};
+let noiseBuf;
+function sound(name) {
+  if (!settings.sound || !audio || !settings.vol) return;
+  try {
+    const [type, f0, f1, ms, vol] = SFX[name], t = audio.currentTime, end = t + ms / 1000, g = audio.createGain();
+    g.gain.setValueAtTime(vol * settings.vol, t); g.gain.exponentialRampToValueAtTime(0.0001, end);
+    let src;
+    if (type === 'noise') {
+      noiseBuf ??= (() => { const b = audio.createBuffer(1, audio.sampleRate / 2, audio.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; })();
+      src = audio.createBufferSource(); src.buffer = noiseBuf;
+      const f = audio.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, end);
+      src.connect(f).connect(g);
+    } else {
+      src = audio.createOscillator(); src.type = type;
+      src.frequency.setValueAtTime(f0, t); src.frequency.exponentialRampToValueAtTime(f1, end);
+      src.connect(g);
+    }
+    g.connect(audio.destination); src.start(t); src.stop(end);
+  } catch { /* sound is optional */ }
+}
 
 // ---------- camera + pose ----------
-async function startCamera() {
-  if (camStream) return true;
-  if (!navigator.mediaDevices?.getUserMedia) { message('This browser has no camera access. Open the link in Chrome or Safari over https.'); return false; }
-  try {
-    // 960x540 is plenty for the pose model and costs less battery than 720p+.
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } }, audio: false });
-  } catch {
-    message('Camera blocked. Allow camera access, or open this link in Chrome instead of an in-app browser.');
-    return false;
+// withPose = false (solo): camera only, no pose model, and no error screen, since solo also plays on a dark background.
+async function startCamera(withPose = true) {
+  if (!camStream) {
+    if (!navigator.mediaDevices?.getUserMedia) { if (withPose) message('This browser has no camera access. Open the link in Chrome or Safari over https.'); return false; }
+    try {
+      // 960x540 is plenty for the pose model and costs less battery than 720p+.
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } }, audio: false });
+    } catch {
+      if (withPose) message('Camera blocked. Allow camera access, or open this link in Chrome instead of an in-app browser.');
+      return false;
+    }
+    video.srcObject = camStream;
+    await video.play().catch(() => {});
   }
-  video.srcObject = camStream;
-  await video.play();
-  if (!landmarker) {
+  if (withPose && !landmarker) {
     big('LOADING...');
     try {
       const { PoseLandmarker, FilesetResolver } = await import(`./${MP}/vision_bundle.mjs`);
@@ -91,7 +121,6 @@ async function startCamera() {
       message('Could not load the body tracker. Reload the page.');
       return false;
     }
-    requestAnimationFrame(loop);
   }
   return true;
 }
@@ -114,7 +143,8 @@ let lastTs = 0;
 function loop() {
   requestAnimationFrame(loop);
   const now = performance.now();
-  if (video.readyState >= 2 && ['lock', 'fight'].includes(screen) && now - lastTs >= DETECT_MS) {
+  if (solo && screen === 'fight') soloFrame(now); // solo: no pose model at all
+  else if (landmarker && video.readyState >= 2 && ['lock', 'fight'].includes(screen) && now - lastTs >= DETECT_MS) {
     lastTs = now;
     const lm = landmarker.detectForVideo(video, now).landmarks[0];
     if (lm) { rawPose = lm; pose = toScreen(lm); poseAt = now; }
@@ -148,9 +178,11 @@ function burst(x, y, big) {
 }
 function draw(now) {
   const lockBox = screen === 'lock' && pose && now - poseAt < 500;
-  if (!lockBox && !parts.length && !tracer) { if (drawn) { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; } return; }
+  const soloOn = solo && screen === 'fight';
+  if (!lockBox && !parts.length && !tracer && !soloOn) { if (drawn) { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; } return; }
   if (cv.width !== innerWidth || cv.height !== innerHeight) { cv.width = innerWidth; cv.height = innerHeight; }
   ctx.clearRect(0, 0, cv.width, cv.height); drawn = true;
+  if (soloOn) drawSolo(now);
   if (lockBox) {
     const xs = pose.map(p => p.x), ys = pose.map(p => p.y), x = Math.min(...xs), y = Math.min(...ys);
     ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--a'); ctx.lineWidth = 3;
@@ -402,8 +434,10 @@ function tick() {
 }
 
 function hud() {
+  if (solo) hp = solo.hp;
   $('myHp').textContent = hp; $('myBar').style.width = hp + '%';
-  $('frHp').textContent = practice ? '-' : friendHp; $('frBar').style.width = (practice ? 100 : friendHp) + '%';
+  if (solo) { $('frName').textContent = 'WAVE ' + (solo.wave || 1); $('frHp').textContent = solo.score; }
+  else { $('frHp').textContent = practice ? '-' : friendHp; $('frBar').style.width = (practice ? 100 : friendHp) + '%'; }
   $('ammo').firstChild.textContent = reloading ? '...' : `${ammo}/${RULES.mag}`;
   $('ammo').classList.toggle('low', ammo <= 2 && !reloading);
 }
@@ -423,6 +457,7 @@ function shoot() {
   if (now - lastShot < RULES.fireGapMs) return;
   if (ammo === 0) return reload();
   lastShot = now; ammo--; shots++;
+  if (solo) return soloShot();
   play('shot', 0.3) || tone(1200, 60); gunAnim('go'); muzzle(); // shortcut: 0.3 s slice of the burst sound, swap for a single-shot file if it sounds off
   const cx = innerWidth / 2, cy = innerHeight / 2;
   let zone = fresh() ? hitZone(pose, { x: cx, y: cy }) : null;
@@ -494,10 +529,134 @@ function tryAgain() {
   if (isHost && wantAgain && friendWantsAgain) hostStart(!seriesOver);
 }
 $('btnAgain').onclick = () => {
+  if (solo) return startSolo();
   wantAgain = true; send({ t: 'again' });
   $('btnAgain').disabled = true; $('btnAgain').textContent = 'Waiting for ' + friendName + '...';
   tryAgain();
 };
+
+// ---------- solo ----------
+// No friend, no pose model: targets on a canvas around the player, found by turning the phone (or dragging).
+let solo = null, soloRid = 0, soloLast = 0, freezeUntil = 0, floats = [], gyro = null, gyroBase = null, drag = null;
+const look = { yaw: 0, pitch: 0 }; // drag offset; the whole view when there is no gyro
+const view = { yaw: 0, pitch: 0 };
+addEventListener('deviceorientation', e => {
+  if (e.alpha == null || e.beta == null) return; // desktops fire empty events
+  // shortcut: plain Euler angles, alpha can jump when the phone is exactly upright; upgrade to a quaternion if players report jitter.
+  gyro = { yaw: -e.alpha, pitch: e.beta - 90 };
+});
+// iPhone asks for motion access, and only straight from a tap. Denied = drag-to-look.
+const askMotion = () => typeof DeviceOrientationEvent?.requestPermission === 'function' ? DeviceOrientationEvent.requestPermission().catch(() => 'denied') : Promise.resolve();
+
+async function startSolo() {
+  const motion = askMotion(); // first thing in the tap handler
+  const rid = ++soloRid;
+  solo = newRun(); isHost = false; practice = false;
+  Object.assign(look, { yaw: 0, pitch: 0 }); gyroBase = null; floats = []; parts = []; freezeUntil = 0; soloLast = performance.now();
+  ammo = RULES.mag; reloading = false; lastShot = 0; shots = hits = heads = wrongs = 0; ending = false; fighting = false;
+  $('fight').classList.add('solo'); hud(); show('fight');
+  await motion; await startCamera(false); // camera is only the backdrop: solo still plays if it is blocked
+  if (rid !== soloRid || screen !== 'fight') return;
+  load('soloTut', false) ? nextWave(rid) : tutorial(() => nextWave(rid));
+}
+function nextWave(rid) {
+  if (rid !== soloRid || screen !== 'fight') return;
+  solo.wave++; solo.targets = []; solo.spawning = true; fighting = true; hud();
+  big('WAVE ' + solo.wave); sound('wave');
+  setTimeout(() => { if (rid === soloRid && solo.hp > 0) { solo.targets = makeWave(solo.wave); solo.spawning = false; } }, SOLO.waveBannerMs);
+}
+function soloFrame(now) {
+  const dt = Math.min(0.1, (now - soloLast) / 1000); soloLast = now;
+  if (gyro) { gyroBase ??= gyro.yaw; view.yaw = wrap(gyro.yaw - gyroBase + look.yaw); view.pitch = Math.max(-80, Math.min(80, gyro.pitch + look.pitch)); }
+  else { view.yaw = wrap(look.yaw); view.pitch = look.pitch; }
+  $('crosshair').classList.toggle('on', !!aimAt(solo, view, innerWidth));
+  if (!fighting || now < freezeUntil || solo.spawning) return;
+  const tags = step(solo, dt);
+  if (tags) {
+    hud(); pulse($('flash')); pulse(document.body, 'shake'); vibrate(120); sound('hurt');
+    floats.push({ text: '-' + tags * SOLO.tagDmg, x: innerWidth / 2, y: innerHeight / 2 + 70, c: '#ff2e88', at: now });
+    if (solo.hp === 0) return soloOver();
+  }
+  if (waveCleared(solo)) nextWave(soloRid);
+}
+function soloShot() {
+  sound('fire'); gunAnim('go'); muzzle(); vibrate(15);
+  const r = fire(solo, view, innerWidth), cx = innerWidth / 2, cy = innerHeight / 2, now = performance.now();
+  if (r?.kind === 'pickup') { sound('pickup'); big(`+${SOLO.pickupHp} HEALTH`); }
+  else if (r) {
+    hits++; burst(cx, cy, r.zone === 'head'); pulse($('hitmark')); sound(r.zone === 'head' ? 'head' : 'hit');
+    floats.push({ text: '+' + r.pts, x: cx, y: cy - 40, c: r.zone === 'head' ? '#ffb020' : '#fff', at: now });
+    if (r.zone === 'head') { heads++; big('HEADSHOT!'); freezeUntil = now + 60; } // hit-stop
+  } else big('MISS');
+  if (ammo === 0) reload();
+  hud();
+}
+function soloOver() {
+  fighting = false; freezeUntil = Infinity; const rid = soloRid;
+  big('TAGGED OUT'); sound('ko'); vibrate([80, 40, 220]);
+  setTimeout(() => rid === soloRid && screen === 'fight' && soloResult(), 1600);
+}
+function soloResult() {
+  const rec = load('solo', {}), best = solo.wave > (rec.bestWave ?? 0) || solo.score > (rec.bestScore ?? 0);
+  rec.bestWave = Math.max(rec.bestWave ?? 0, solo.wave); rec.bestScore = Math.max(rec.bestScore ?? 0, solo.score);
+  save('solo', rec); bumpDay(profile); save('profile', profile);
+  $('resTitle').textContent = 'TAGGED OUT';
+  $('resScore').textContent = `Wave ${solo.wave} · Score ${solo.score}`;
+  $('resStats').textContent = `Accuracy ${solo.shots ? Math.round(solo.hits / solo.shots * 100) : 0}% · Hits ${solo.hits} · Headshots ${solo.heads}`;
+  $('resNote').textContent = (best ? 'NEW BEST! ' : '') + `Best wave ${rec.bestWave} · Best score ${rec.bestScore}`;
+  $('resDareBox').classList.add('hidden');
+  $('btnAgain').classList.remove('hidden'); $('btnAgain').disabled = false; $('btnAgain').textContent = 'PLAY AGAIN';
+  sound('lose'); show('result');
+}
+const TUT = [['LOOK AROUND', 'Turn your phone, or drag the screen, to find targets. Arrows at the edge point to them.'],
+  ['AIM', 'Put the + on a target. The bright core is a headshot and scores more.'],
+  ['FIRE + RELOAD', 'Tap FIRE. 6 shots, then a 2 s reload; tap AMMO to reload early. Shoot targets before they come close and tag you.']];
+function tutorial(done) {
+  let i = 0;
+  const end = () => { $('tut').classList.add('hidden'); save('soloTut', true); done(); };
+  const draw = () => { [$('tutHead').textContent, $('tutText').textContent] = TUT[i]; $('tutStep').textContent = `${i + 1}/${TUT.length}`; $('tutNext').textContent = i === TUT.length - 1 ? 'START' : 'NEXT'; };
+  $('tutNext').onclick = () => { sound('click'); ++i < TUT.length ? draw() : end(); };
+  $('tutSkip').onclick = end;
+  $('tut').classList.remove('hidden'); draw();
+}
+const PAL = { holi: ['#ff4fa3', '#ffb51f', '#3ddc6e', '#3b8cff'], scifi: ['#22e6ff', '#ff2e88', '#b78cff'] };
+function drawSolo(now) {
+  const W = innerWidth, H = innerHeight, holi = settings.theme === 'holi', pal = PAL[holi ? 'holi' : 'scifi'];
+  for (const t of solo.targets) {
+    const p = project(t, view, W); p.y += H / 2;
+    t.c ??= t.kind === 'pickup' ? '#3dff8f' : pal[Math.random() * pal.length | 0];
+    const close = t.dist === 0, coming = t.approachIn <= 0;
+    if (p.x < -p.r || p.x > W + p.r || p.y < -p.r || p.y > H + p.r) { edgeArrow(p, W, H, close ? '#ff2e88' : t.c, close); continue; }
+    const bob = Math.sin(now / 300 + t.yaw) * p.r * 0.06, y = p.y + bob;
+    ctx.lineWidth = Math.max(2, p.r * 0.1);
+    if (t.kind === 'pickup') {
+      ctx.fillStyle = t.c; const a = p.r * 0.9, b = p.r * 0.32;
+      ctx.fillRect(p.x - a, y - b, a * 2, b * 2); ctx.fillRect(p.x - b, y - a, b * 2, a * 2);
+    } else if (holi) { // balloon of colour powder
+      ctx.fillStyle = t.c; ctx.beginPath(); ctx.ellipse(p.x, y, p.r * 0.85, p.r, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, y + p.r); ctx.quadraticCurveTo(p.x + p.r * 0.2, y + p.r * 1.4, p.x, y + p.r * 1.8); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.fill();
+    } else { // drone: ring hull, two rotors, glowing core
+      ctx.strokeStyle = t.c; ctx.fillStyle = 'rgba(6,10,30,.7)';
+      ctx.beginPath(); ctx.arc(p.x, y, p.r * 0.8, 0, 7); ctx.fill(); ctx.stroke();
+      for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(p.x + s * p.r * 0.95, y - p.r * 0.55, p.r * 0.35, p.r * 0.1, 0, 0, 7); ctx.stroke(); }
+      ctx.fillStyle = t.c; ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.fill();
+    }
+    if (coming && t.kind === 'target') { // warning ring: amber while coming in, magenta countdown when about to tag
+      ctx.strokeStyle = close ? '#ff2e88' : '#ffb020'; ctx.lineWidth = close ? 5 : 3;
+      ctx.beginPath(); ctx.arc(p.x, y, p.r * 1.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (close ? 1 - t.closeMs / SOLO.tagMs : 1)); ctx.stroke();
+    }
+  }
+  ctx.font = 'italic 700 26px "Chakra Petch", sans-serif'; ctx.textAlign = 'center';
+  floats = floats.filter(f => now - f.at < 700);
+  for (const f of floats) { const k = (now - f.at) / 700; ctx.globalAlpha = 1 - k; ctx.fillStyle = f.c; ctx.fillText(f.text, f.x, f.y - k * 50); }
+  ctx.globalAlpha = 1;
+}
+function edgeArrow(p, W, H, c, urgent) {
+  const dx = p.x - W / 2, dy = p.y - H / 2, s = Math.min((W / 2 - 26) / Math.abs(dx || 1), (H / 2 - 90) / Math.abs(dy || 1));
+  ctx.save(); ctx.translate(W / 2 + dx * s, H / 2 + dy * s); ctx.rotate(Math.atan2(dy, dx));
+  ctx.fillStyle = c; ctx.beginPath(); const k = urgent ? 1.5 : 1; ctx.moveTo(14 * k, 0); ctx.lineTo(-8 * k, -11 * k); ctx.lineTo(-8 * k, 11 * k); ctx.fill(); ctx.restore();
+}
 
 // ---------- dare recording ----------
 let recorder, recChunks, recAudio, recUrl, recFile, recTimer;
@@ -553,6 +712,7 @@ function showProfile() {
 // ---------- home / wiring ----------
 function goHome() {
   fighting = false; ending = false; clearInterval(timerId); clearTimeout(connectTimer);
+  solo = null; soloRid++; $('fight').classList.remove('solo'); $('tut').classList.add('hidden');
   conn?.close(); peer?.destroy(); conn = peer = null; practice = false; helloSeen = false; friendName = 'Friend';
   history.replaceState(null, '', location.pathname);
   if (recorder?.state === 'recording') recorder.stop();
@@ -577,7 +737,7 @@ const BACK = { mode: 'home', duel: 'mode', settings: 'home' };
 document.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => show(BACK[screen] ?? 'home'); });
 $('btnPlay').onclick = () => show('mode');
 $('btnDuel').onclick = () => show('duel');
-$('btnSolo').disabled = true; // phase 2
+$('btnSolo').onclick = () => safeFirst(startSolo);
 $('btnSettings').onclick = () => show('settings');
 $('btnRules').onclick = () => showSafety();
 function homeStats() {
@@ -605,11 +765,22 @@ $('btnQr').onclick = () => {
   $('qr').src = q.createDataURL(6, 2); $('qr').classList.toggle('hidden');
 };
 // Tap anywhere on the fight screen to shoot; the ammo button reloads.
+// Solo: drag anywhere to look, FIRE shoots (a second finger can fire while one drags).
 $('fight').addEventListener('pointerdown', e => {
+  if (e.target.closest('#tut')) return;
   e.preventDefault();
   if (e.target.closest('#ammo')) return reload();
+  if (solo && !e.target.closest('#fire')) { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
   shoot();
 });
+$('fight').addEventListener('pointermove', e => {
+  if (drag?.id !== e.pointerId) return;
+  const k = SOLO.fov / innerWidth; // one screen width = one field of view
+  look.yaw -= (e.clientX - drag.x) * k; look.pitch = Math.max(-60, Math.min(60, look.pitch + (e.clientY - drag.y) * k));
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+addEventListener('pointerup', e => { if (drag?.id === e.pointerId) drag = null; });
+addEventListener('pointercancel', () => { drag = null; });
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { if (fighting && !practice) big('KEEP THE SCREEN ON'); return; }
   rejoinServer();
@@ -633,6 +804,7 @@ document.querySelectorAll('input[name=theme]').forEach(r => {
 $('optSound').checked = settings.sound; $('optSound').onchange = e => { settings.sound = e.target.checked; saveSettings(); };
 $('optVibe').checked = settings.vibe; $('optVibe').onchange = e => { settings.vibe = e.target.checked; saveSettings(); };
 $('name').value = settings.name;
+$('optVol').value = settings.vol; $('optVol').oninput = e => { settings.vol = +e.target.value; saveSettings(); }; $('optVol').onchange = () => sound('click');
 $('optNoFlash').checked = settings.noflash; $('optNoFlash').onchange = e => { settings.noflash = e.target.checked; applyTheme(); saveSettings(); };
 $('optLang').value = settings.lang; $('optLang').onchange = e => { settings.lang = e.target.value; saveSettings(); }; // strings arrive in phase 4
 applyTheme();
@@ -644,5 +816,7 @@ $('dareSel').value = '';
 if (/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent)) $('inapp').classList.remove('hidden');
 const roomParam = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
 if (ROOM_RE.test(roomParam)) $('joinCode').value = roomParam; // camera needs a tap, so the player still taps JOIN
+requestAnimationFrame(loop);
+if (new URLSearchParams(location.search).has('test')) window.gt = { get solo() { return solo; }, look, view, SOLO }; // test hook
 show(ROOM_RE.test(roomParam) ? 'duel' : 'home');
 if (!settings.safe) showSafety();
