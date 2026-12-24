@@ -71,7 +71,7 @@ await until(A, () => document.querySelector('.screen.on').id === 'result', null,
 await until(B, () => document.querySelector('.screen.on').id === 'result', null, 6000);
 assert.equal(await A.textContent('#resTitle'), 'VICTORY');
 assert.equal(await B.textContent('#resTitle'), 'TAGGED OUT');
-assert.match(await A.textContent('#resStats'), /Accuracy 100% · Hits 3 · Headshots 3/);
+assert.deepEqual(await Promise.all(['#rsAcc', '#rsHits', '#rsHeads'].map(s => A.textContent(s))), ['100%', '3', '3']);
 assert.equal(await A.isVisible('#resDareBox'), true);
 await A.screenshot({ path: path.join(out, 'holi-result-win.png') });
 await B.screenshot({ path: path.join(out, 'holi-result-lose.png') });

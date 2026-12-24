@@ -53,6 +53,13 @@ assert.ok(await p.evaluate(() => gt.solo.score) > 0, 'hit scores');
 assert.equal(await p.evaluate(() => gt.solo.targets.length), 2);
 assert.match(await p.textContent('#frHp'), /^[1-9]\d*$/, 'score in HUD');
 
+// pause stops the run, resume continues
+await p.click('#btnPause');
+assert.equal(await p.isVisible('#pause'), true); assert.equal(await p.evaluate(() => gt.fighting), false);
+await p.screenshot({ path: path.join(shotsDir, 'scifi-pause.png') });
+await p.click('#btnResume');
+assert.equal(await p.isVisible('#pause'), false); assert.equal(await p.evaluate(() => gt.fighting), true);
+
 // tag: make a target hover close about to tag
 await p.evaluate(() => { const t = gt.solo.targets[0]; t.vyaw = 0; t.approachIn = 0; t.dist = 0; t.closeMs = gt.SOLO.tagMs * 0.6; gt.look.yaw = t.yaw + 20; gt.look.pitch = t.pitch; });
 await p.waitForTimeout(100);

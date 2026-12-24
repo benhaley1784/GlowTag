@@ -421,7 +421,7 @@ function startRound(next) {
   if (!next) { myWins = frWins = roundNo = seriesHeads = 0; }
   roundNo++; seriesOver = false;
   hp = friendHp = RULES.hp; ammo = RULES.mag; reloading = false; lastShot = 0; guard = shotGuard();
-  shots = hits = heads = wrongs = 0; wantAgain = friendWantsAgain = false; ending = false; fighting = false;
+  shots = hits = heads = wrongs = 0; setStreak(0); wantAgain = friendWantsAgain = false; ending = false; fighting = false;
   clearInterval(timerId);
   hud(); show('fight');
   $('timer').textContent = '1:30';
@@ -473,6 +473,7 @@ function shoot() {
   let zone = fresh() ? hitZone(pose, { x: cx, y: cy }) : null;
   const check = zone ? targetCheck(seenSig(), lockSig, selfSig) : 'ok';
   if (check !== 'ok') { zone = null; wrongs++; big(check === 'self' ? "THAT'S YOU! (mirror)" : 'WRONG TARGET'); }
+  setStreak(zone ? streak + 1 : 0);
   if (!zone) { if (check === 'ok') big('MISS'); parts.push(...Array.from({ length: 8 }, () => ({ x: cx, y: cy, vx: (Math.random() - .5) * 3, vy: (Math.random() - .5) * 3, life: .6, kind: 'powder', c: '#bbb', r: 3 }))); }
   send({ t: 'shot', zone, at: since() }); // misses too, so the friend's phone can count our magazine
   if (zone) {
@@ -508,6 +509,10 @@ function endSoon(wait = 250) {
   }, wait);
 }
 
+function statTiles(acc, h, hd) { $('rsAcc').textContent = acc + '%'; $('rsHits').textContent = h; $('rsHeads').textContent = hd; }
+// Hit streak: hits in a row, shown from 2 up; a miss resets it.
+let streak = 0;
+function setStreak(n) { streak = n; $('streak').classList.toggle('hidden', n < 2); $('streakN').textContent = 'x' + n; if (n >= 2) pulse($('streak')); }
 function finish(hostHp, guestHp) {
   fighting = false; ending = false; clearInterval(timerId);
   const me = isHost || practice ? hostHp : guestHp, them = isHost ? guestHp : hostHp;
@@ -521,8 +526,8 @@ function finish(hostHp, guestHp) {
   $('resTitle').textContent = seriesOver ? label[final] : `ROUND ${roundNo}: ${label[r]}`;
   $('resScore').textContent = bo > 1 ? `You ${myWins} - ${frWins} ${friendName}` : '';
   const acc = shots ? Math.round(hits / shots * 100) : 0;
-  $('resStats').textContent = `Accuracy ${acc}% · Hits ${hits} · Headshots ${heads}` + (wrongs ? ` · Wrong target ${wrongs}` : '');
-  $('resNote').textContent = friendGone ? friendName + ' left' : '';
+  statTiles(acc, hits, heads);
+  $('resNote').textContent = [wrongs && `Wrong target ${wrongs}`, friendGone && friendName + ' left'].filter(Boolean).join(' · ');
   $('resDareBox').classList.toggle('hidden', !seriesOver);
   $('resDare').textContent = DARES[dareIdx];
   $('btnAgain').classList.toggle('hidden', friendGone);
@@ -577,8 +582,8 @@ async function startSolo() {
   const rid = ++soloRid;
   solo = newRun(); isHost = false; practice = false;
   Object.assign(look, { yaw: 0, pitch: 0 }); gyroBase = null; floats = []; parts = []; freezeUntil = 0; soloLast = performance.now();
-  ammo = RULES.mag; reloading = false; lastShot = 0; shots = hits = heads = wrongs = 0; ending = false; fighting = false;
-  $('fight').classList.add('solo'); hud(); show('fight');
+  ammo = RULES.mag; reloading = false; lastShot = 0; shots = hits = heads = wrongs = 0; setStreak(0); ending = false; fighting = false;
+  $('pause').classList.add('hidden'); $('fight').classList.add('solo'); hud(); show('fight');
   await motion; await startCamera(false); // camera is only the backdrop: solo still plays if it is blocked
   if (rid !== soloRid || screen !== 'fight') return;
   load('soloTut', false) ? nextWave(rid) : tutorial(() => nextWave(rid));
@@ -603,9 +608,18 @@ function soloFrame(now) {
   }
   if (waveCleared(solo)) nextWave(soloRid);
 }
+function pauseSolo() {
+  if (!solo || !fighting || screen !== 'fight') return;
+  fighting = false; $('pause').classList.remove('hidden'); sound('click');
+}
+$('btnPause').onclick = pauseSolo;
+$('btnResume').onclick = () => { $('pause').classList.add('hidden'); fighting = true; soloLast = performance.now(); };
+$('btnRestart').onclick = () => startSolo();
+$('btnPauseHome').onclick = () => goHome();
 function soloShot() {
   play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(); vibrate(15);
   const r = fire(solo, view, innerWidth), cx = innerWidth / 2, cy = innerHeight / 2, now = performance.now();
+  if (r?.kind !== 'pickup') setStreak(r ? streak + 1 : 0);
   if (r?.kind === 'pickup') { sound('pickup'); big(`+${SOLO.pickupHp} HEALTH`); }
   else if (r) {
     hits++; burst(cx, cy, r.zone === 'head'); pulse($('hitmark')); sound(r.zone === 'head' ? 'head' : 'hit');
@@ -625,7 +639,7 @@ function soloResult() {
   save('solo', rec); bumpDay(profile); save('profile', profile);
   $('resTitle').textContent = 'TAGGED OUT';
   $('resScore').textContent = `Wave ${solo.wave} · Score ${solo.score}`;
-  $('resStats').textContent = `Accuracy ${solo.shots ? Math.round(solo.hits / solo.shots * 100) : 0}% · Hits ${solo.hits} · Headshots ${solo.heads}`;
+  statTiles(solo.shots ? Math.round(solo.hits / solo.shots * 100) : 0, solo.hits, solo.heads);
   $('resNote').textContent = (best ? 'NEW BEST! ' : '') + `Best wave ${rec.bestWave} · Best score ${rec.bestScore}`;
   $('resDareBox').classList.add('hidden');
   $('btnAgain').classList.remove('hidden'); $('btnAgain').disabled = false; $('btnAgain').textContent = 'PLAY AGAIN';
@@ -720,7 +734,8 @@ $('btnRecBack').onclick = () => show('result');
 // ---------- profile ----------
 function showProfile() {
   $('pfName').textContent = settings.name || 'You';
-  $('pfStats').textContent = `Wins ${profile.wins ?? 0} · Losses ${profile.losses ?? 0} · Win streak ${profile.winStreak ?? 0} · Days in a row ${profile.dayStreak ?? 0}`;
+  const sr = load('solo', {});
+  for (const [id, v] of [['pfWins', profile.wins], ['pfLosses', profile.losses], ['pfDays', profile.dayStreak], ['pfWinStreak', profile.winStreak], ['pfBestWave', sr.bestWave], ['pfBestScore', sr.bestScore]]) $(id).textContent = v ?? 0;
   const t = titles(profile);
   $('pfTitles').textContent = t.length ? 'Titles: ' + t.join(', ') : 'Titles: none yet (Sharpshooter: 10 headshots · Dare Master: film 20 dares)';
   const ul = $('pfHistory'); ul.replaceChildren();
@@ -736,7 +751,7 @@ function showProfile() {
 // ---------- home / wiring ----------
 function goHome() {
   fighting = false; ending = false; clearInterval(timerId); clearTimeout(connectTimer);
-  clearKo(); applyTheme(); solo = null; soloRid++; $('fight').classList.remove('solo'); $('tut').classList.add('hidden');
+  clearKo(); applyTheme(); $('pause').classList.add('hidden'); solo = null; soloRid++; $('fight').classList.remove('solo'); $('tut').classList.add('hidden');
   conn?.close(); peer?.destroy(); conn = peer = null; practice = false; helloSeen = false; friendName = 'Friend';
   history.replaceState(null, '', location.pathname);
   if (recorder?.state === 'recording') recorder.stop();
@@ -779,6 +794,8 @@ $('btnPractice').onclick = () => safeFirst(async () => { if (await startCamera()
 $('btnProfile').onclick = showProfile;
 $('btnLeave').onclick = $('btnHome').onclick = $('btnMsgHome').onclick = goHome;
 $('btnPfBack').onclick = () => show('home');
+$('tabProfile').onclick = showProfile;
+$('tabSettings').onclick = () => show('settings');
 const link = () => `${location.origin}${location.pathname}?room=${$('roomCode').textContent}`;
 $('btnCopy').onclick = () => navigator.clipboard?.writeText(link()).then(() => big('COPIED'), () => big('COPY FAILED'));
 $('btnWa').onclick = () => navigator.share
@@ -791,7 +808,7 @@ $('btnQr').onclick = () => {
 // Tap anywhere on the fight screen to shoot; the ammo button reloads.
 // Solo: drag anywhere to look, FIRE shoots (a second finger can fire while one drags).
 $('fight').addEventListener('pointerdown', e => {
-  if (e.target.closest('#tut')) return;
+  if (e.target.closest('#tut, #btnPause')) return;
   e.preventDefault();
   if (e.target.closest('#ammo')) return reload();
   if (solo && !e.target.closest('#fire')) { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
@@ -806,7 +823,7 @@ $('fight').addEventListener('pointermove', e => {
 addEventListener('pointerup', e => { if (drag?.id === e.pointerId) drag = null; });
 addEventListener('pointercancel', () => { drag = null; });
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) { if (fighting && !practice) big('KEEP THE SCREEN ON'); return; }
+  if (document.hidden) { if (solo) pauseSolo(); else if (fighting && !practice) big('KEEP THE SCREEN ON'); return; }
   rejoinServer();
   // iPhone can stop the camera while the page is in the background: restart it on return.
   if (camStream && camStream.getVideoTracks().some(t => t.readyState === 'ended')) { stopCamera(); await startCamera(); }
