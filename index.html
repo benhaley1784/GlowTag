@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!-- Only our own files run. 'wasm-unsafe-eval' lets the pose model's WebAssembly compile; it does not allow JS eval. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>GlowTag</title>
+<link rel="stylesheet" href="style.css">
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+</head>
+<body class="theme-scifi">
+<video id="cam" playsinline muted></video>
+<canvas id="overlay"></canvas>
+<div id="flash"></div>
+<div id="bigtext"></div>
+
+<section id="home" class="screen">
+  <p id="inapp" class="banner hidden">Camera may not work here. Tap ⋮ and choose <b>Open in browser</b>.</p>
+  <h1>GLOWTAG</h1>
+  <p>Shoot your friend.<br>Loser does the dare.</p>
+  <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
+  <button id="btnCreate">CREATE A MATCH</button>
+  <div class="row"><input id="joinCode" placeholder="CODE" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="btnJoin" class="small">JOIN</button></div>
+  <div class="row">
+    <button id="btnPractice" class="small ghost">Practice</button>
+    <button id="btnProfile" class="small ghost">Profile</button>
+  </div>
+  <div class="row opts">
+    <label><input type="radio" name="theme" value="holi"> Holi</label>
+    <label><input type="radio" name="theme" value="scifi" checked> Sci-Fi</label>
+    <label><input type="checkbox" id="optSound" checked> Sound</label>
+    <label><input type="checkbox" id="optVibe" checked> Vibrate</label>
+  </div>
+  <small>no login · no money · nothing is uploaded · v<span id="ver"></span></small>
+</section>
+
+<section id="safety" class="screen">
+  <h2>Play safe</h2>
+  <ul>
+    <li>Look up from your phone often.</li>
+    <li>Play in an open, safe space. You never need to run.</li>
+    <li>Never play near roads, stairs or water.</li>
+    <li>Only aim at friends who are playing. Never at strangers.</li>
+    <li>Dares can always be skipped. No penalty.</li>
+    <li>Nothing from your camera or microphone leaves your phone.</li>
+  </ul>
+  <button id="btnSafe">I'LL PLAY SAFE</button>
+</section>
+
+<section id="lobby" class="screen">
+  <h2>ROOM <span id="roomCode"></span></h2>
+  <div class="row hostonly"><button id="btnCopy" class="small">Copy link</button><button id="btnWa" class="small">Share</button><button id="btnQr" class="small">QR code</button></div>
+  <img id="qr" class="hidden" alt="QR code to join this room">
+  <p id="lobbyStatus">Friend ... waiting</p>
+  <div class="hostonly field"><label for="modeSel">MODE</label><select id="modeSel"><option value="1">Duel</option><option value="3">Best of 3</option></select></div>
+  <div class="hostonly field"><label for="dareSel">DARE FOR THE LOSER</label><select id="dareSel"></select></div>
+  <button id="btnLeave" class="ghost">Back</button>
+</section>
+
+<section id="lock" class="screen hud">
+  <div class="top howto">
+    <b>HOW TO PLAY</b>
+    <span>1. Point the camera at your friend. The game locks on by itself</span>
+    <span>2. Put the <b>+</b> on your friend. It turns <b class="red">red</b>: <b>TAP the screen</b> to shoot</span>
+    <span>3. Head = 40 damage, body = 15. Out of bullets? Tap <b>AMMO</b></span>
+    <span>4. Dodge by moving and hiding. Never run!</span>
+  </div>
+  <div class="bottom">
+    <p id="lockMine">Looking for your friend...</p>
+    <p id="lockStatus">Friend: getting ready...</p>
+  </div>
+</section>
+
+<section id="fight" class="screen hud">
+  <div class="top">
+    <div class="bar"><span>YOU</span><i><b id="myBar"></b></i><em id="myHp">100</em></div>
+    <div class="bar"><span id="frName">FRIEND</span><i><b id="frBar"></b></i><em id="frHp">100</em><em id="timer">1:30</em></div>
+  </div>
+  <div id="crosshair"><i></i></div>
+  <div id="hitmark"></div>
+  <p id="hint">Point the camera at your friend</p>
+  <div id="gun"><img id="gunImg" src="art/gun-neon.png" alt=""><span id="muzzle"></span></div>
+  <button id="ammo">6/6<small>AMMO</small></button>
+</section>
+
+<section id="result" class="screen">
+  <h1 id="resTitle">VICTORY</h1>
+  <p id="resScore"></p>
+  <p id="resStats"></p>
+  <p id="resNote"></p>
+  <div id="resDareBox">
+    <p>DARE FOR THE LOSER:</p>
+    <h3 id="resDare"></h3>
+    <button id="btnFilm">FILM THE DARE</button>
+  </div>
+  <div class="row"><button id="btnAgain">REMATCH</button><button id="btnHome" class="ghost">HOME</button></div>
+</section>
+
+<section id="rec" class="screen hud">
+  <p class="top">REC <span id="recTime">00:00</span> · <span id="recDare"></span></p>
+  <div class="bottom">
+    <button id="btnStop">STOP</button>
+    <div id="recDone" class="row hidden">
+      <a id="btnSave" class="button small" download="glowtag-dare.webm">SAVE</a>
+      <button id="btnShare" class="small">SHARE</button>
+      <button id="btnRecAgain" class="small">AGAIN</button>
+      <button id="btnRecBack" class="small ghost">BACK</button>
+    </div>
+  </div>
+</section>
+
+<section id="profile" class="screen">
+  <h2 id="pfName"></h2>
+  <p id="pfStats"></p>
+  <p id="pfTitles"></p>
+  <h3>RECENT</h3>
+  <ul id="pfHistory"></ul>
+  <button id="btnPfBack" class="ghost">Back</button>
+</section>
+
+<section id="msg" class="screen"><h2 id="msgText"></h2><button id="btnMsgHome">HOME</button></section>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
