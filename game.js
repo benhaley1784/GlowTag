@@ -34,7 +34,7 @@ function show(id) {
   screen = id;
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
 }
-function message(text) { fighting = false; clearInterval(timerId); $('msgText').textContent = text; show('msg'); }
+function message(text) { clearKo(); fighting = false; clearInterval(timerId); $('msgText').textContent = text; show('msg'); }
 function pulse(el, cls = 'go') { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 function gunAnim(cls) { const g = $('gun'); g.className = ''; void g.offsetWidth; g.className = cls; } // one animation at a time
 function big(text) { $('bigtext').textContent = text; pulse($('bigtext')); }
@@ -42,31 +42,11 @@ const vibrate = ms => settings.vibe && navigator.vibrate?.(ms);
 
 // Phones only allow sound after a tap, so audio starts (or resumes) on every tap.
 let audio;
-const sfx = {};
 function initAudio() {
   if (audio) { if (audio.state !== 'running') audio.resume(); return; }
-  try { audio = new AudioContext(); } catch { return; }
-  for (const [k, f] of [['shot', 'submachine-gun.mp3'], ['reload', 'reload_sound.mp3']])
-    fetch('sounds/' + f).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b)).then(buf => { sfx[k] = buf; }).catch(() => {});
+  try { audio = new AudioContext(); } catch { /* sound is optional */ }
 }
 document.addEventListener('pointerdown', initAudio, true);
-// Plays a loaded sound; maxS cuts it short with a quick fade. Returns false if not loaded yet.
-function play(name, maxS) {
-  if (!settings.sound || !audio || !sfx[name]) return false;
-  const s = audio.createBufferSource(), g = audio.createGain(), t = audio.currentTime;
-  s.buffer = sfx[name]; g.gain.value = settings.vol; s.connect(g).connect(audio.destination);
-  if (maxS) { g.gain.setValueAtTime(settings.vol, t + maxS - 0.06); g.gain.linearRampToValueAtTime(0, t + maxS); s.start(t, 0, maxS); } else s.start(t);
-  return true;
-}
-function tone(freq, ms, type = 'square') {
-  if (!settings.sound || !audio) return;
-  try {
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.type = type; o.frequency.value = freq; g.gain.value = 0.08 * settings.vol;
-    o.connect(g).connect(audio.destination); o.start();
-    g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + ms / 1000); o.stop(audio.currentTime + ms / 1000);
-  } catch { /* sound is optional */ }
-}
 // Generated sounds (no files): [wave, start Hz, end Hz, ms, volume]. 'noise' = filtered white noise.
 const SFX = {
   click: ['square', 900, 700, 40, 0.05], confirm: ['triangle', 660, 990, 120, 0.09], fire: ['noise', 2400, 300, 110, 0.35],
@@ -144,6 +124,7 @@ function loop() {
   requestAnimationFrame(loop);
   const now = performance.now();
   if (solo && screen === 'fight') soloFrame(now); // solo: no pose model at all
+  else if (window.gt?.pose) { pose = gt.pose; poseAt = now; } // test hook: skips the (slow, headless) model
   else if (landmarker && video.readyState >= 2 && ['lock', 'fight'].includes(screen) && now - lastTs >= DETECT_MS) {
     lastTs = now;
     const lm = landmarker.detectForVideo(video, now).landmarks[0];
@@ -167,9 +148,14 @@ const THEME_FX = {
   holi: { colors: ['#ff2fa8', '#ffd400', '#2ee86b', '#2f8cff', '#ff7a00'], kind: 'powder' },
   scifi: { colors: ['#0ff', '#7af', '#f0f', '#fff'], kind: 'spark' },
 };
-let parts = [], tracer = null, drawn = false;
+let parts = [], tracer = null, drawn = false, floats = [];
 function burst(x, y, big) {
-  const fx = THEME_FX[settings.theme] ?? THEME_FX.scifi, n = big ? 46 : 26;
+  const fx = THEME_FX[document.body.classList.contains('theme-holi') ? 'holi' : 'scifi'];
+  if (settings.noflash) { // Hide flashes: a soft tint instead of a burst
+    fx.colors.slice(0, 3).forEach(c => parts.push({ x, y, vx: 0, vy: -0.2, life: 0.35, kind: 'powder', c, r: big ? 30 : 20 }));
+    return;
+  }
+  const n = big ? 46 : 26;
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = (fx.kind === 'powder' ? 1.5 : 4) + Math.random() * (big ? 7 : 4);
     parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, kind: fx.kind,
@@ -179,7 +165,7 @@ function burst(x, y, big) {
 function draw(now) {
   const lockBox = screen === 'lock' && pose && now - poseAt < 500;
   const soloOn = solo && screen === 'fight';
-  if (!lockBox && !parts.length && !tracer && !soloOn) { if (drawn) { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; } return; }
+  if (!lockBox && !parts.length && !tracer && !soloOn && !floats.length) { if (drawn) { ctx.clearRect(0, 0, cv.width, cv.height); drawn = false; } return; }
   if (cv.width !== innerWidth || cv.height !== innerHeight) { cv.width = innerWidth; cv.height = innerHeight; }
   ctx.clearRect(0, 0, cv.width, cv.height); drawn = true;
   if (soloOn) drawSolo(now);
@@ -204,11 +190,15 @@ function draw(now) {
   }
   ctx.globalAlpha = 1;
   parts = parts.filter(p => p.life > 0);
+  ctx.font = 'italic 700 26px "Chakra Petch", sans-serif'; ctx.textAlign = 'center';
+  floats = floats.filter(f => now - f.at < 700);
+  for (const f of floats) { const k = (now - f.at) / 700; ctx.globalAlpha = 1 - k; ctx.fillStyle = f.c; ctx.fillText(f.text, f.x, f.y - k * 50); }
+  ctx.globalAlpha = 1;
 }
 function muzzle() {
   const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height / 2;
   pulse($('muzzle'));
-  tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now() };
+  if (!settings.noflash) tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now() };
 }
 
 // Average colour of a body box (between the given points), shrunk to avoid background.
@@ -267,6 +257,9 @@ function host() {
     $('roomCode').textContent = room;
     $('qr').classList.add('hidden');
     document.querySelectorAll('.hostonly').forEach(e => e.classList.remove('hidden'));
+    document.querySelectorAll('.guestonly').forEach(e => e.classList.add('hidden'));
+    document.querySelector(`input[name=matchTheme][value=${settings.theme}]`).checked = true;
+    lobbyCards();
     $('lobbyStatus').textContent = 'Friend ... waiting';
     show('lobby');
   });
@@ -301,6 +294,8 @@ function join(room) {
   $('lobbyStatus').textContent = 'Joining ' + room + '...';
   $('roomCode').textContent = room;
   document.querySelectorAll('.hostonly').forEach(e => e.classList.add('hidden'));
+  document.querySelectorAll('.guestonly').forEach(e => e.classList.remove('hidden'));
+  lobbyCards();
   $('qr').classList.add('hidden');
   show('lobby');
 }
@@ -321,6 +316,7 @@ function rejoinServer() {
   }, 400);
 }
 
+function lobbyCards() { $('lbMe').textContent = (settings.name || 'You').toUpperCase(); $('lbFriend').textContent = 'WAITING...'; }
 function setup(c) {
   conn = c; friendGone = false;
   conn.on('open', () => { if (conn === c) send({ t: 'hello', v: VERSION, name: settings.name }); });
@@ -345,13 +341,13 @@ function onMsg(m) {
       if (helloSeen) return;
       if (m.v !== VERSION) return message('Versions differ. Both of you reload the link.');
       helloSeen = true; friendName = m.name; clearTimeout(connectTimer);
-      $('frName').textContent = friendName.toUpperCase();
+      $('frName').textContent = $('lbFriend').textContent = friendName.toUpperCase();
       if (screen === 'lobby') goLock();
       break;
     case 'locked': friendLocked = true; selfSig = m.sig; updateLock(); break;
     case 'start':
       if (isHost || fighting) return; // only the host starts rounds
-      dareIdx = m.dare; bo = m.bo;
+      dareIdx = m.dare; bo = m.bo; applyTheme(m.theme);
       startRound(m.next);
       break;
     // Accepted from the countdown on: the host starts a moment earlier, so its first shots can arrive before our FIGHT.
@@ -389,7 +385,7 @@ function autoLock(now) {
 function doLock(seen) {
   myLocked = true; lockSig = seen;
   $('lockMine').textContent = seen ? 'You: LOCKED ON' : 'You: ready (could not see clearly, target check off)';
-  tone(880, 120, 'sine');
+  sound('confirm');
   send({ t: 'locked', sig: seen }); // tells the friend how they look, so their phone can ignore their own mirror image
   updateLock();
 }
@@ -402,7 +398,9 @@ function updateLock() {
 const pickDare = () => { const v = $('dareSel').value; return v === '' ? crypto.getRandomValues(new Uint8Array(1))[0] % DARES.length : +v; };
 function hostStart(next) {
   if (!next) { dareIdx = pickDare(); bo = practice ? 1 : +$('modeSel').value; }
-  send({ t: 'start', dare: dareIdx, bo, next });
+  const theme = practice ? settings.theme : document.querySelector('input[name=matchTheme]:checked').value;
+  applyTheme(theme);
+  send({ t: 'start', dare: dareIdx, bo, next, theme });
   startRound(next);
 }
 
@@ -419,8 +417,8 @@ function startRound(next) {
   let n = RULES.countdownS;
   const count = () => {
     if (screen !== 'fight') return;
-    if (n > 0) { big(bo > 1 && n === RULES.countdownS ? `ROUND ${roundNo}` : String(n)); n--; tone(440, 150); setTimeout(count, 1000); return; }
-    big('FIGHT! TAP TO SHOOT'); tone(880, 300); onTarget = null;
+    if (n > 0) { big(bo > 1 && n === RULES.countdownS ? `ROUND ${roundNo}` : String(n)); n--; sound('click'); setTimeout(count, 1000); return; }
+    big('FIGHT!'); sound('wave'); onTarget = null;
     fighting = true; roundEnd = performance.now() + RULES.roundS * 1000;
     timerId = setInterval(tick, 200);
   };
@@ -444,10 +442,10 @@ function hud() {
 
 function reload() {
   if (!fighting || reloading || ammo === RULES.mag) return;
-  reloading = true; hud(); play('reload') || tone(220, 200, 'sawtooth');
+  reloading = true; hud(); sound('reload');
   send({ t: 'reload', at: since() });
   gunAnim('reload');
-  setTimeout(() => { reloading = false; ammo = RULES.mag; hud(); tone(660, 80); }, RULES.reloadMs);
+  setTimeout(() => { reloading = false; ammo = RULES.mag; hud(); sound('click'); }, RULES.reloadMs);
 }
 
 function shoot() {
@@ -458,7 +456,7 @@ function shoot() {
   if (ammo === 0) return reload();
   lastShot = now; ammo--; shots++;
   if (solo) return soloShot();
-  play('shot', 0.3) || tone(1200, 60); gunAnim('go'); muzzle(); // shortcut: 0.3 s slice of the burst sound, swap for a single-shot file if it sounds off
+  sound('fire'); gunAnim('go'); muzzle();
   const cx = innerWidth / 2, cy = innerHeight / 2;
   let zone = fresh() ? hitZone(pose, { x: cx, y: cy }) : null;
   const check = zone ? targetCheck(seenSig(), lockSig, selfSig) : 'ok';
@@ -467,7 +465,8 @@ function shoot() {
   send({ t: 'shot', zone, at: since() }); // misses too, so the friend's phone can count our magazine
   if (zone) {
     hits++; big(zone === 'head' ? 'HEADSHOT! -' + RULES.head : 'HIT! -' + RULES.body); if (zone === 'head') heads++;
-    burst(cx, cy, zone === 'head'); pulse($('hitmark')); pulse(document.body, 'shake'); tone(zone === 'head' ? 1600 : 900, 120, 'triangle');
+    burst(cx, cy, zone === 'head'); pulse($('hitmark')); sound(zone === 'head' ? 'head' : 'hit');
+    floats.push({ text: '-' + RULES[zone], x: cx, y: cy - 40, c: zone === 'head' ? '#ffb020' : '#fff', at: now });
     if (!practice) {
       friendHp = Math.max(0, friendHp - RULES[zone]); // we know our own damage; the friend cannot refuse it
       if (isHost && friendHp === 0) endSoon();
@@ -481,7 +480,7 @@ function shoot() {
 function takeHit(zone) {
   if (hp <= 0) return;
   hp = Math.max(0, hp - RULES[zone]);
-  pulse($('flash')); vibrate(zone === 'head' ? 200 : 80); tone(150, 200, 'sawtooth');
+  pulse($('flash')); pulse(document.body, 'shake'); vibrate(zone === 'head' ? 200 : 80); sound('hurt');
   hud();
   if (isHost) { send({ t: 'hp', hp }); if (hp === 0) endSoon(); }
 }
@@ -505,7 +504,8 @@ function finish(hostHp, guestHp) {
   seriesHeads += heads;
   seriesOver = practice || bo === 1 || myWins === 2 || frWins === 2;
   const final = practice ? 'practice' : bo === 1 ? r : outcome(myWins, frWins);
-  const label = { win: 'VICTORY', lose: 'OUT', draw: 'DRAW', practice: 'PRACTICE OVER' };
+  const label = { win: 'VICTORY', lose: 'TAGGED OUT', draw: 'DRAW', practice: 'TIME UP' };
+  $('resTitle').className = 'banner2 ' + (seriesOver ? final : r);
   $('resTitle').textContent = seriesOver ? label[final] : `ROUND ${roundNo}: ${label[r]}`;
   $('resScore').textContent = bo > 1 ? `You ${myWins} - ${frWins} ${friendName}` : '';
   const acc = shots ? Math.round(hits / shots * 100) : 0;
@@ -515,13 +515,25 @@ function finish(hostHp, guestHp) {
   $('resDare').textContent = DARES[dareIdx];
   $('btnAgain').classList.toggle('hidden', friendGone);
   $('btnAgain').disabled = false; $('btnAgain').textContent = seriesOver ? 'REMATCH' : 'NEXT ROUND';
-  tone(r === 'win' ? 990 : 330, 500, 'sine');
   if (seriesOver && !practice) {
     recordMatch(profile, { friend: friendName, result: final, dare: DARES[dareIdx], headshots: seriesHeads });
     save('profile', profile);
   }
-  show('result');
+  knockout(label[r], r, () => screen === 'fight' && show('result'));
 }
+// Knockout: freeze ~400 ms, darken, stamp, then move on. No replay: camera frames are not buffered.
+let koRid = 0;
+function knockout(text, kind, then) {
+  const rid = ++koRid;
+  vibrate(kind === 'lose' ? [80, 40, 220] : 60);
+  setTimeout(() => {
+    if (rid !== koRid) return;
+    $('koText').textContent = $('koText').dataset.text = text;
+    $('ko').className = kind; sound(kind === 'lose' ? 'ko' : kind === 'win' ? 'win' : 'confirm');
+  }, 400);
+  setTimeout(() => { if (rid !== koRid) return; $('ko').className = 'hidden'; then(); }, 2300);
+}
+function clearKo() { koRid++; $('ko').className = 'hidden'; }
 
 // Rematch keeps the lock and goes straight to the countdown.
 function tryAgain() {
@@ -537,7 +549,7 @@ $('btnAgain').onclick = () => {
 
 // ---------- solo ----------
 // No friend, no pose model: targets on a canvas around the player, found by turning the phone (or dragging).
-let solo = null, soloRid = 0, soloLast = 0, freezeUntil = 0, floats = [], gyro = null, gyroBase = null, drag = null;
+let solo = null, soloRid = 0, soloLast = 0, freezeUntil = 0, gyro = null, gyroBase = null, drag = null;
 const look = { yaw: 0, pitch: 0 }; // drag offset; the whole view when there is no gyro
 const view = { yaw: 0, pitch: 0 };
 addEventListener('deviceorientation', e => {
@@ -593,8 +605,7 @@ function soloShot() {
 }
 function soloOver() {
   fighting = false; freezeUntil = Infinity; const rid = soloRid;
-  big('TAGGED OUT'); sound('ko'); vibrate([80, 40, 220]);
-  setTimeout(() => rid === soloRid && screen === 'fight' && soloResult(), 1600);
+  knockout('TAGGED OUT', 'lose', () => rid === soloRid && screen === 'fight' && soloResult());
 }
 function soloResult() {
   const rec = load('solo', {}), best = solo.wave > (rec.bestWave ?? 0) || solo.score > (rec.bestScore ?? 0);
@@ -606,7 +617,7 @@ function soloResult() {
   $('resNote').textContent = (best ? 'NEW BEST! ' : '') + `Best wave ${rec.bestWave} · Best score ${rec.bestScore}`;
   $('resDareBox').classList.add('hidden');
   $('btnAgain').classList.remove('hidden'); $('btnAgain').disabled = false; $('btnAgain').textContent = 'PLAY AGAIN';
-  sound('lose'); show('result');
+  $('resTitle').className = 'banner2 lose'; show('result');
 }
 const TUT = [['LOOK AROUND', 'Turn your phone, or drag the screen, to find targets. Arrows at the edge point to them.'],
   ['AIM', 'Put the + on a target. The bright core is a headshot and scores more.'],
@@ -647,10 +658,6 @@ function drawSolo(now) {
       ctx.beginPath(); ctx.arc(p.x, y, p.r * 1.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (close ? 1 - t.closeMs / SOLO.tagMs : 1)); ctx.stroke();
     }
   }
-  ctx.font = 'italic 700 26px "Chakra Petch", sans-serif'; ctx.textAlign = 'center';
-  floats = floats.filter(f => now - f.at < 700);
-  for (const f of floats) { const k = (now - f.at) / 700; ctx.globalAlpha = 1 - k; ctx.fillStyle = f.c; ctx.fillText(f.text, f.x, f.y - k * 50); }
-  ctx.globalAlpha = 1;
 }
 function edgeArrow(p, W, H, c, urgent) {
   const dx = p.x - W / 2, dy = p.y - H / 2, s = Math.min((W / 2 - 26) / Math.abs(dx || 1), (H / 2 - 90) / Math.abs(dy || 1));
@@ -712,7 +719,7 @@ function showProfile() {
 // ---------- home / wiring ----------
 function goHome() {
   fighting = false; ending = false; clearInterval(timerId); clearTimeout(connectTimer);
-  solo = null; soloRid++; $('fight').classList.remove('solo'); $('tut').classList.add('hidden');
+  clearKo(); applyTheme(); solo = null; soloRid++; $('fight').classList.remove('solo'); $('tut').classList.add('hidden');
   conn?.close(); peer?.destroy(); conn = peer = null; practice = false; helloSeen = false; friendName = 'Friend';
   history.replaceState(null, '', location.pathname);
   if (recorder?.state === 'recording') recorder.stop();
@@ -790,13 +797,13 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // Settings
-const applyTheme = () => {
-  const holi = settings.theme === 'holi';
+function applyTheme(theme = settings.theme) {
+  const holi = theme === 'holi';
   document.body.classList.toggle('theme-holi', holi); document.body.classList.toggle('theme-scifi', !holi);
   document.body.classList.toggle('noflash', settings.noflash);
   $('gunImg').src = $('homeGun').src = `art/gun-${holi ? 'holi' : 'neon'}.png`;
   $('gunName').textContent = holi ? 'BLOOM-6' : 'PULSE-6';
-};
+}
 document.querySelectorAll('input[name=theme]').forEach(r => {
   r.checked = r.value === settings.theme;
   r.onchange = () => { settings.theme = r.value; applyTheme(); saveSettings(); };
@@ -817,6 +824,11 @@ if (/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent)) $('inapp')
 const roomParam = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
 if (ROOM_RE.test(roomParam)) $('joinCode').value = roomParam; // camera needs a tap, so the player still taps JOIN
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has('test')) window.gt = { get solo() { return solo; }, look, view, SOLO }; // test hook
+// Test hook (?test): game state, a fake pose (the fake camera has no person), and a local PeerJS server (?test&peer=PORT).
+const QS = new URLSearchParams(location.search);
+if (QS.has('test')) {
+  window.gt = { get solo() { return solo; }, get fighting() { return fighting; }, get hp() { return hp; }, look, view, SOLO, pose: null };
+  if (QS.get('peer')) Object.assign(PEER_OPTS, { host: 'localhost', port: +QS.get('peer'), path: '/', secure: false, config: { iceServers: [] } });
+}
 show(ROOM_RE.test(roomParam) ? 'duel' : 'home');
 if (!settings.safe) showSafety();

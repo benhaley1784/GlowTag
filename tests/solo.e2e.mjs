@@ -62,7 +62,8 @@ assert.equal(await p.textContent('#myHp'), '90');
 
 // knockout: last bit of health goes
 await p.evaluate(() => { gt.solo.hp = 10; const t = gt.solo.targets[0]; t.approachIn = 0; t.dist = 0; t.closeMs = gt.SOLO.tagMs - 100; });
-await p.waitForFunction(() => document.getElementById('bigtext').textContent === 'TAGGED OUT', null, { timeout: 3000 });
+await p.waitForFunction(() => document.getElementById('koText').textContent === 'TAGGED OUT' && !document.getElementById('ko').classList.contains('hidden'), null, { timeout: 3000 });
+await p.waitForTimeout(350); await p.screenshot({ path: path.join(shotsDir, 'scifi-knockout.png') });
 await p.waitForFunction(() => document.querySelector('.screen.on').id === 'result', null, { timeout: 4000 });
 assert.equal(await p.textContent('#resTitle'), 'TAGGED OUT');
 assert.match(await p.textContent('#resScore'), /Wave 1 · Score \d+/);

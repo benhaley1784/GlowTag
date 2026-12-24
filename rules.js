@@ -80,7 +80,7 @@ export function validMsg(m) {
     case 'again': return { t: 'again' };
     case 'reload': return int(m.at, 0, 600000) ? { t: 'reload', at: m.at } : null;
     case 'hp': return int(m.hp, 0, RULES.hp) ? { t: 'hp', hp: m.hp } : null;
-    case 'start': return int(m.dare, 0, DARE_COUNT - 1) && (m.bo === 1 || m.bo === 3) && typeof m.next === 'boolean' ? { t: 'start', dare: m.dare, bo: m.bo, next: m.next } : null;
+    case 'start': return int(m.dare, 0, DARE_COUNT - 1) && (m.bo === 1 || m.bo === 3) && typeof m.next === 'boolean' ? { t: 'start', dare: m.dare, bo: m.bo, next: m.next, theme: m.theme === 'holi' ? 'holi' : 'scifi' } : null;
     case 'shot': return [null, 'head', 'body'].includes(m.zone) && int(m.at, 0, 600000) ? { t: 'shot', zone: m.zone, at: m.at } : null;
     case 'over': return int(m.hostHp, 0, RULES.hp) && int(m.guestHp, 0, RULES.hp) ? { t: 'over', hostHp: m.hostHp, guestHp: m.guestHp } : null;
   }

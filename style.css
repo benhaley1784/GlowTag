@@ -96,7 +96,8 @@ body { --font: var(--body); --btn-bg: rgba(34, 230, 255, .08); --btn-border: 2px
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
 /* Hide flashes: no screen or muzzle flashes; hits dim instead (phase 3 extends this) */
-.noflash #flash, .noflash #muzzle { display: none; }
+.noflash #muzzle { display: none; }
+.noflash #flash { box-shadow: inset 0 0 90px 40px rgba(0, 0, 0, .75); } /* dims instead of a red flash */
 
 /* ==================== 4. BASE + MATCH SCREENS ==================== */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -211,11 +212,10 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 .card, .strip { text-transform: none; }
 
 /* ==================== 6. SOLO HUD ==================== */
-#fire { display: none; }
 #fight.solo { touch-action: none; }
-.solo #fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
-.solo #ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
-.solo #gun { width: min(44vw, 200px); }
+#fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
+#ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
+#gun { width: min(44vw, 200px); }
 .solo #timer, .solo #hint { display: none; }
 .solo .bar i:has(#frBar) { visibility: hidden; }
 #frHp { min-width: 56px; }
@@ -224,3 +224,67 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 #tut p { margin: 0; padding: 0; background: none; font: 500 17px/1.35 var(--body); }
 #tut small { color: var(--dim); font: 700 12px var(--display); letter-spacing: 2px; }
 #tut .dock { margin-top: 6px !important; padding: 0; }
+
+/* ==================== 7. DUEL: lobby, HUD, knockout, result ==================== */
+.code { color: var(--a); letter-spacing: 4px; }
+.row3 { display: flex; gap: 8px; width: min(100%, var(--maxw)); } .row3 .btn { flex: 1; min-width: 0; }
+.btn.sm { min-height: 46px; font-size: 16px; min-width: 0; padding: 0 12px; }
+.pcard { display: flex; flex-direction: column; gap: 2px; padding: 12px var(--pad); }
+.pcard small { color: var(--dim); font: 700 12px var(--display); letter-spacing: 2px; }
+.pcard b { font: italic 700 24px var(--display); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard em { font: italic 700 14px var(--display); color: var(--warn); } .pcard em.ok { color: var(--go); }
+.pcard.friend::before { background: var(--b); }
+.hint2 { color: var(--dim); margin: 0; }
+#qr { clip-path: none; border-radius: 0; }
+
+.hud .chip, .hud p.chip { background: rgba(6, 10, 30, .82); padding: 8px 14px; border-radius: 0; font: 600 16px var(--body); margin: 0; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.howto.panel { width: min(100%, var(--maxw)); background: rgba(6, 10, 30, .85); border-radius: 0; font: 500 16px/1.3 var(--body); }
+.howto b { font-family: var(--display); }
+.recdot { color: var(--danger); }
+
+/* HUD top: your bar, timer, their bar */
+#fight .top { flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: stretch; padding-top: var(--safe-t); }
+#fight .bar { flex: 1 1 40%; min-width: 0; border-radius: 0; background: rgba(6, 10, 30, .82); padding: 6px 10px; gap: 6px; flex-wrap: wrap;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+#fight .bar span { width: auto; flex: 1; font: italic 700 13px var(--display); letter-spacing: 1px; }
+#fight .bar em { font: 700 16px var(--display); min-width: 0; text-align: right; }
+#fight .bar i { flex: 1 0 100%; order: 3; height: var(--bar-h); border-radius: 0; background: rgba(255, 255, 255, .12); transform: skewX(-20deg); }
+#fight .bar.me b { background: var(--go); } #fight .bar.them b { background: var(--danger); }
+#fight .bar.them { flex-direction: row-reverse; } #fight .bar.them span { text-align: right; } #fight .bar.them em { text-align: left; }
+#fight .bar.them i { transform: skewX(20deg) scaleX(-1); } /* drains towards the centre */
+#timer { order: 0; align-self: center; font: italic 700 18px var(--display); color: var(--ink); background: rgba(6, 10, 30, .82); padding: 8px 8px; font-style: normal; min-width: 52px; text-align: center; }
+#fight .top { flex-wrap: nowrap; }
+#fight .bar.me { order: -1; }
+.solo .bar.them i { visibility: hidden; }
+#ammo { border: 0; background: rgba(6, 10, 30, .82); box-shadow: inset 0 0 0 3px var(--info); color: var(--ink); font-family: var(--display); }
+#ammo.low { box-shadow: inset 0 0 0 3px var(--danger); }
+#bigtext { font-family: var(--display); font-style: italic; }
+
+/* Knockout */
+#ko { position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .72); pointer-events: none; animation: kofade .18s ease-out; }
+@keyframes kofade { from { opacity: 0; } }
+#koText { position: relative; white-space: nowrap; font: italic 700 clamp(34px, 11vw, 64px)/1 var(--display); letter-spacing: 2px; color: var(--danger); padding: 10px 22px;
+  border: 5px solid currentColor; transform: rotate(-8deg); animation: stamp .22s cubic-bezier(.2, 1.6, .5, 1) both; text-align: center; }
+#ko.win #koText { color: var(--go); } #ko.draw #koText, #ko.practice #koText { color: var(--warn); }
+@keyframes stamp { from { transform: rotate(-8deg) scale(2.4); opacity: 0; } }
+#koText::before, #koText::after { content: attr(data-text); position: absolute; inset: 15px 27px; white-space: nowrap; opacity: .8; }
+#koText::before { color: var(--info); animation: glitch .3s steps(2) 3 .2s both; clip-path: inset(0 0 55% 0); }
+#koText::after { color: #fff; animation: glitch .3s steps(2) 3 .25s reverse both; clip-path: inset(60% 0 0 0); }
+@keyframes glitch { 0% { transform: translate(-6px, 2px); } 50% { transform: translate(6px, -2px); } 100% { transform: none; opacity: 0; } }
+.noflash #koText::before, .noflash #koText::after { display: none; } /* no flicker with Hide flashes */
+
+/* Result */
+.banner2 { font: italic 700 clamp(42px, 14vw, 60px)/1 var(--display); letter-spacing: 2px; margin: 0 0 4px; text-shadow: none !important; padding: 10px 24px; color: var(--navy) !important;
+  background: var(--go) !important; -webkit-background-clip: border-box !important; background-clip: border-box !important; filter: none !important; transform: skewX(-10deg); }
+.banner2.lose { background: var(--danger) !important; color: #fff !important; }
+.banner2.draw, .banner2.practice { background: var(--warn) !important; }
+.big2 { font: italic 700 22px var(--display); margin: 0; }
+.stats { font: 600 18px var(--body); text-align: center; margin: 0; }
+.dare { display: flex; flex-direction: column; gap: 8px; align-items: stretch; text-align: center; }
+.dare::before { background: var(--b); }
+.dare small { color: var(--dim); font: 700 12px var(--display); letter-spacing: 2px; }
+.dare h3 { font: italic 700 22px var(--display); color: var(--ink); }
+#resNote { margin: 0; color: var(--warn); font-weight: 700; }
+#result.screen.menu, #msg.screen.menu { justify-content: flex-start; padding-top: calc(var(--safe-t) + 40px); }
+#pfHistory { padding: 10px var(--pad); list-style: none; } #pfHistory li { padding: 4px 0; border-bottom: 1px solid var(--navy-3); }
+#rec .bottom .btn.big { width: min(100%, var(--maxw)); }

@@ -102,34 +102,42 @@
   </div>
 </section>
 
-<section id="lobby" class="screen">
-  <h2>ROOM <span id="roomCode"></span></h2>
-  <div class="row hostonly"><button id="btnCopy" class="small">Copy link</button><button id="btnWa" class="small">Share</button><button id="btnQr" class="small">QR code</button></div>
+<section id="lobby" class="screen menu">
+  <button id="btnLeave" class="icon back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></button>
+  <h2 class="title">ROOM <span id="roomCode" class="code"></span></h2>
+  <div class="row3 hostonly"><button id="btnCopy" class="btn info sm">COPY</button><button id="btnWa" class="btn info sm">SHARE</button><button id="btnQr" class="btn info sm">QR</button></div>
   <img id="qr" class="hidden" alt="QR code to join this room">
-  <p id="lobbyStatus">Friend ... waiting</p>
-  <div class="hostonly field"><label for="modeSel">MODE</label><select id="modeSel"><option value="1">Duel</option><option value="3">Best of 3</option></select></div>
-  <div class="hostonly field"><label for="dareSel">DARE FOR THE LOSER</label><select id="dareSel"></select></div>
-  <button id="btnLeave" class="ghost">Back</button>
+  <div class="pcard panel"><small>YOU</small><b id="lbMe">YOU</b><em class="ok">READY</em></div>
+  <div class="pcard panel friend"><small>FRIEND</small><b id="lbFriend">WAITING...</b><em id="lobbyStatus">Friend ... waiting</em></div>
+  <div class="panel list hostonly">
+    <label class="opt">Mode <select id="modeSel"><option value="1">Duel</option><option value="3">Best of 3</option></select></label>
+    <label class="opt">Dare <select id="dareSel"></select></label>
+    <div class="opt">Theme <span class="seg">
+      <label><input type="radio" name="matchTheme" value="scifi" checked><b>NEON</b></label>
+      <label><input type="radio" name="matchTheme" value="holi"><b>HOLI</b></label></span></div>
+  </div>
+  <p class="hint2 guestonly">The host picks the dare and theme.</p>
 </section>
 
 <section id="lock" class="screen hud">
-  <div class="top howto">
+  <div class="top howto panel">
     <b>HOW TO PLAY</b>
-    <span>1. Point the camera at your friend. The game locks on by itself</span>
-    <span>2. Put the <b>+</b> on your friend. It turns <b class="red">red</b>: <b>TAP the screen</b> to shoot</span>
-    <span>3. Head = 40 damage, body = 15. Out of bullets? Tap <b>AMMO</b></span>
+    <span>1. Point the camera at your friend. The game locks on by itself.</span>
+    <span>2. Put the <b>+</b> on your friend. It turns <b class="red">red</b>: tap <b>FIRE</b> or the screen.</span>
+    <span>3. Head = 40 damage, body = 15. Out of bullets? Tap <b>AMMO</b>.</span>
     <span>4. Dodge by moving and hiding. Never run!</span>
   </div>
   <div class="bottom">
-    <p id="lockMine">Looking for your friend...</p>
-    <p id="lockStatus">Friend: getting ready...</p>
+    <p id="lockMine" class="chip">Looking for your friend...</p>
+    <p id="lockStatus" class="chip">Friend: getting ready...</p>
   </div>
 </section>
 
 <section id="fight" class="screen hud">
   <div class="top">
-    <div class="bar"><span>YOU</span><i><b id="myBar"></b></i><em id="myHp">100</em></div>
-    <div class="bar"><span id="frName">FRIEND</span><i><b id="frBar"></b></i><em id="frHp">100</em><em id="timer">1:30</em></div>
+    <div class="bar me"><span>YOU</span><i><b id="myBar"></b></i><em id="myHp">100</em></div>
+    <em id="timer">1:30</em>
+    <div class="bar them"><span id="frName">FRIEND</span><i><b id="frBar"></b></i><em id="frHp">100</em></div>
   </div>
   <div id="crosshair"><i></i></div>
   <div id="hitmark"></div>
@@ -142,43 +150,44 @@
     <div class="dock row2"><button id="tutSkip" class="btn ghost">SKIP</button><button id="tutNext" class="btn go">NEXT</button></div>
   </div>
 </section>
+<div id="ko" class="hidden"><b id="koText" data-text="TAGGED OUT">TAGGED OUT</b></div>
 
-<section id="result" class="screen">
-  <h1 id="resTitle">VICTORY</h1>
-  <p id="resScore"></p>
-  <p id="resStats"></p>
+<section id="result" class="screen menu">
+  <h1 id="resTitle" class="banner2">VICTORY</h1>
+  <p id="resScore" class="big2"></p>
+  <p id="resStats" class="panel stats"></p>
   <p id="resNote"></p>
-  <div id="resDareBox">
-    <p>DARE FOR THE LOSER:</p>
+  <div id="resDareBox" class="panel dare">
+    <small>DARE FOR THE LOSER</small>
     <h3 id="resDare"></h3>
-    <button id="btnFilm">FILM THE DARE</button>
+    <button id="btnFilm" class="btn info">FILM THE DARE</button>
   </div>
-  <div class="row"><button id="btnAgain">REMATCH</button><button id="btnHome" class="ghost">HOME</button></div>
+  <div class="dock row2"><button id="btnHome" class="btn ghost">HOME</button><button id="btnAgain" class="btn go">REMATCH</button></div>
 </section>
 
 <section id="rec" class="screen hud">
-  <p class="top">REC <span id="recTime">00:00</span> · <span id="recDare"></span></p>
+  <p class="top chip"><b class="recdot">● REC</b> <span id="recTime">00:00</span> · <span id="recDare"></span></p>
   <div class="bottom">
-    <button id="btnStop">STOP</button>
+    <button id="btnStop" class="btn danger big">STOP</button>
     <div id="recDone" class="row hidden">
-      <a id="btnSave" class="button small" download="glowtag-dare.webm">SAVE</a>
-      <button id="btnShare" class="small">SHARE</button>
-      <button id="btnRecAgain" class="small">AGAIN</button>
-      <button id="btnRecBack" class="small ghost">BACK</button>
+      <a id="btnSave" class="btn go sm" download="glowtag-dare.webm">SAVE</a>
+      <button id="btnShare" class="btn info sm">SHARE</button>
+      <button id="btnRecAgain" class="btn info sm">AGAIN</button>
+      <button id="btnRecBack" class="btn ghost sm">BACK</button>
     </div>
   </div>
 </section>
 
-<section id="profile" class="screen">
-  <h2 id="pfName"></h2>
-  <p id="pfStats"></p>
+<section id="profile" class="screen menu">
+  <h2 id="pfName" class="title"></h2>
+  <p id="pfStats" class="panel stats"></p>
   <p id="pfTitles"></p>
   <h3>RECENT</h3>
-  <ul id="pfHistory"></ul>
-  <button id="btnPfBack" class="ghost">Back</button>
+  <ul id="pfHistory" class="panel"></ul>
+  <div class="dock"><button id="btnPfBack" class="btn ghost big">BACK</button></div>
 </section>
 
-<section id="msg" class="screen"><h2 id="msgText"></h2><button id="btnMsgHome">HOME</button></section>
+<section id="msg" class="screen menu"><h2 id="msgText" class="title modal"></h2><div class="dock"><button id="btnMsgHome" class="btn go big">HOME</button></div></section>
 
 <script type="module" src="game.js"></script>
 </body>

@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node rules.test.js && node solo.test.js && node tests/ui.test.mjs && node tests/solo.e2e.mjs && node tests/smoke-practice.mjs"
+    "test": "node rules.test.js && node solo.test.js && node tests/ui.test.mjs && node tests/solo.e2e.mjs && node tests/duel.e2e.mjs && node tests/smoke-practice.mjs"
   },
   "devDependencies": {
+    "peer": "^1.0.2",
     "playwright": "^1.66.1"
   }
 }

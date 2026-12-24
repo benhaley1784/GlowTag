@@ -47,7 +47,8 @@ await page.click('#btnSafeBack'); assert.equal(await on(page), 'settings');
 
 // (c) hide flashes: the flash layers are not displayed, and the choice persists
 await page.click('label:has(#optNoFlash)');
-const hidden = () => page.evaluate(() => ['flash', 'muzzle'].every(id => getComputedStyle(document.getElementById(id)).display === 'none'));
+// muzzle flash gone, damage flash is a dark dim instead of red
+const hidden = () => page.evaluate(() => getComputedStyle(document.getElementById('muzzle')).display === 'none' && !getComputedStyle(document.getElementById('flash')).boxShadow.includes('255, 0, 0'));
 assert.equal(await hidden(), true, 'flashes hidden');
 await page.reload(); assert.equal(await hidden(), true, 'setting persists');
 await page.click('#btnSettings'); await page.click('label:has(#optNoFlash)');
