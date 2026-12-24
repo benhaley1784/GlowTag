@@ -1,6 +1,6 @@
 // Run: node solo.test.js
 import assert from 'node:assert/strict';
-import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, waveSize, wrap } from './solo.js';
+import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, waveSize, wrap, viewFromOrientation } from './solo.js';
 
 const rand = () => 0.5;
 assert.equal(wrap(190), -170); assert.equal(wrap(-190), 170); assert.equal(wrap(360), 0);
@@ -36,4 +36,17 @@ run.hp = 90; run.targets.push({ kind: 'pickup', yaw: 100, pitch: 0, vyaw: 0, dis
 fire(run, { yaw: 100, pitch: 0 }, W); assert.equal(run.hp, 100);
 assert.equal(waveCleared(run), false);
 run.targets = run.targets.filter(t => t.kind !== 'target'); assert.equal(waveCleared(run), true);
+// wave 1 in front of the player, later waves around; new waves centre on where the player looks
+const w1 = makeWave(1, rand, 50); assert.equal(w1[0].yaw, 50); assert.ok(w1.every(t => Math.abs(wrap(t.yaw - 50)) <= SOLO.arc / 2));
+assert.ok(makeWave(6, rand).some(t => Math.abs(t.yaw) > 90), 'later waves surround you');
+// aim assist: just outside the drawn radius still hits; the aimed-at target slows
+const r2 = newRun(); r2.wave = 1; r2.targets = makeWave(1, rand); const f = r2.targets[0], pr = project(f, { yaw: 0, pitch: f.pitch }, W).r;
+assert.ok(aimAt(r2, { yaw: (pr * 1.15) / ppd, pitch: f.pitch }, W), 'assist');
+const before = f.yaw; f.vyaw = 10; step(r2, 1, rand, f); assert.ok(Math.abs(wrap(f.yaw - before) - 10 * SOLO.aimSlow) < 1e-9);
+// orientation: upright facing alpha = 0 looks at the horizon; turning and tilting move the view the right way
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+let v = viewFromOrientation(0, 90, 0); assert.ok(near(v.yaw, 0) && near(v.pitch, 0));
+v = viewFromOrientation(30, 90, 0); assert.ok(near(v.yaw, -30), 'turn left = alpha up = yaw down');
+v = viewFromOrientation(0, 120, 0); assert.ok(near(v.pitch, 30), 'tilt back = look up');
+v = viewFromOrientation(0, 89.9, 0); const v2 = viewFromOrientation(0, 90.1, 0); assert.ok(Math.abs(wrap(v.yaw - v2.yaw)) < 1, 'no jump at upright');
 console.log('solo ok');

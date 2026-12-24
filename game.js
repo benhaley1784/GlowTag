@@ -1,5 +1,5 @@
 import { RULES, hitZone, rgbToHsv, targetCheck, lockQuality, outcome, validMsg, shotGuard, cleanName, recordMatch, bumpDay, titles, DARE_COUNT } from './rules.js';
-import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, wrap } from './solo.js';
+import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, wrap, viewFromOrientation } from './solo.js';
 
 const VERSION = '0.8';
 const MP = 'vendor/mediapipe';
@@ -566,13 +566,13 @@ $('btnAgain').onclick = () => {
 
 // ---------- solo ----------
 // No friend, no pose model: targets on a canvas around the player, found by turning the phone (or dragging).
+const SMOOTH = 14; // view smoothing per second: higher = snappier, lower = steadier
 let solo = null, soloRid = 0, soloLast = 0, freezeUntil = 0, gyro = null, gyroBase = null, drag = null;
 const look = { yaw: 0, pitch: 0 }; // drag offset; the whole view when there is no gyro
 const view = { yaw: 0, pitch: 0 };
 addEventListener('deviceorientation', e => {
   if (e.alpha == null || e.beta == null) return; // desktops fire empty events
-  // shortcut: plain Euler angles, alpha can jump when the phone is exactly upright; upgrade to a quaternion if players report jitter.
-  gyro = { yaw: -e.alpha, pitch: e.beta - 90 };
+  gyro = viewFromOrientation(e.alpha, e.beta, e.gamma ?? 0);
 });
 // iPhone asks for motion access, and only straight from a tap. Denied = drag-to-look.
 const askMotion = () => typeof DeviceOrientationEvent?.requestPermission === 'function' ? DeviceOrientationEvent.requestPermission().catch(() => 'denied') : Promise.resolve();
@@ -581,7 +581,7 @@ async function startSolo() {
   const motion = askMotion(); // first thing in the tap handler
   const rid = ++soloRid;
   solo = newRun(); isHost = false; practice = false;
-  Object.assign(look, { yaw: 0, pitch: 0 }); gyroBase = null; floats = []; parts = []; freezeUntil = 0; soloLast = performance.now();
+  Object.assign(look, { yaw: 0, pitch: 0 }); Object.assign(view, { yaw: 0, pitch: gyro?.pitch ?? 0 }); gyroBase = null; floats = []; parts = []; freezeUntil = 0; soloLast = performance.now();
   ammo = RULES.mag; reloading = false; lastShot = 0; shots = hits = heads = wrongs = 0; setStreak(0); ending = false; fighting = false;
   $('pause').classList.add('hidden'); $('fight').classList.add('solo'); hud(); show('fight');
   await motion; await startCamera(false); // camera is only the backdrop: solo still plays if it is blocked
@@ -592,15 +592,19 @@ function nextWave(rid) {
   if (rid !== soloRid || screen !== 'fight') return;
   solo.wave++; solo.targets = []; solo.spawning = true; fighting = true; hud();
   big('WAVE ' + solo.wave); sound('wave');
-  setTimeout(() => { if (rid === soloRid && solo.hp > 0) { solo.targets = makeWave(solo.wave); solo.spawning = false; } }, SOLO.waveBannerMs);
+  setTimeout(() => { if (rid === soloRid && solo.hp > 0) { solo.targets = makeWave(solo.wave, Math.random, view.yaw); solo.spawning = false; } }, SOLO.waveBannerMs);
 }
 function soloFrame(now) {
   const dt = Math.min(0.1, (now - soloLast) / 1000); soloLast = now;
-  if (gyro) { gyroBase ??= gyro.yaw; view.yaw = wrap(gyro.yaw - gyroBase + look.yaw); view.pitch = Math.max(-80, Math.min(80, gyro.pitch + look.pitch)); }
-  else { view.yaw = wrap(look.yaw); view.pitch = look.pitch; }
-  $('crosshair').classList.toggle('on', !!aimAt(solo, view, innerWidth));
+  let yaw = look.yaw, pitch = look.pitch;
+  if (gyro) { gyroBase ??= gyro.yaw; yaw += gyro.yaw - gyroBase; pitch += gyro.pitch; }
+  // Smooth the view: sensors are noisy and a shaky view makes moving targets impossible to hit.
+  const k = 1 - Math.exp(-dt * SMOOTH);
+  view.yaw = wrap(view.yaw + wrap(yaw - view.yaw) * k); view.pitch += (Math.max(-80, Math.min(80, pitch)) - view.pitch) * k;
+  const aimed = aimAt(solo, view, innerWidth);
+  $('crosshair').classList.toggle('on', !!aimed);
   if (!fighting || now < freezeUntil || solo.spawning) return;
-  const tags = step(solo, dt);
+  const tags = step(solo, dt, Math.random, aimed?.t);
   if (tags) {
     hud(); pulse($('flash')); pulse(document.body, 'shake'); vibrate(120); sound('hurt');
     floats.push({ text: '-' + tags * SOLO.tagDmg, x: innerWidth / 2, y: innerHeight / 2 + 70, c: '#ff2e88', at: now });
@@ -645,9 +649,9 @@ function soloResult() {
   $('btnAgain').classList.remove('hidden'); $('btnAgain').disabled = false; $('btnAgain').textContent = 'PLAY AGAIN';
   $('resTitle').className = 'banner2 lose'; show('result');
 }
-const TUT = [['LOOK AROUND', 'Turn your phone, or drag the screen, to find targets. Arrows at the edge point to them.'],
+const TUT = [['LOOK AROUND', 'Hold your phone upright and turn around, or drag the screen. Arrows at the edge point to monsters.'],
   ['AIM', 'Put the + on a target. Hit the centre of a monster for a headshot: more points.'],
-  ['FIRE + RELOAD', 'Tap FIRE. 6 shots, then a 2 s reload; tap AMMO to reload early. Shoot targets before they come close and tag you.']];
+  ['FIRE + RELOAD', 'Tap FIRE (or anywhere, when turning aims). 6 shots, then a 2 s reload; tap AMMO to reload early. Shoot targets before they come close and tag you.']];
 function tutorial(done) {
   let i = 0;
   const end = () => { $('tut').classList.add('hidden'); save('soloTut', true); done(); };
@@ -666,7 +670,7 @@ function drawSolo(now) {
     t.c ??= t.kind === 'pickup' ? '#3dff8f' : pal[Math.random() * pal.length | 0];
     const close = t.dist === 0, coming = t.approachIn <= 0;
     if (p.x < -p.r || p.x > W + p.r || p.y < -p.r || p.y > H + p.r) { edgeArrow(p, W, H, close ? '#ff2e88' : t.c, close); continue; }
-    const bob = Math.sin(now / 300 + t.yaw) * p.r * 0.06, y = p.y + bob;
+    const bob = Math.sin(now / 600 + t.yaw) * p.r * 0.03, y = p.y + bob; // gentle: a big bob reads as jitter
     ctx.lineWidth = Math.max(2, p.r * 0.1);
     if (t.kind === 'pickup') {
       ctx.fillStyle = t.c; const a = p.r * 0.9, b = p.r * 0.32;
@@ -676,7 +680,7 @@ function drawSolo(now) {
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, y + p.r); ctx.quadraticCurveTo(p.x + p.r * 0.2, y + p.r * 1.4, p.x, y + p.r * 1.8); ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.fill();
     } else { // pixel monster: flying imps come in to tag you, ghosts drift
-      const frames = SPRITES[t.approachIn === Infinity ? 'ghost' : 'imp'], img = frames[(now / 140 + t.yaw) % frames.length | 0];
+      const frames = SPRITES[t.approachIn === Infinity ? 'ghost' : 'imp'], img = frames[Math.abs(now / 140 + t.yaw) % frames.length | 0];
       if (img.complete && img.naturalWidth) {
         const h = p.r * 2.2, w = h * img.naturalWidth / img.naturalHeight;
         ctx.imageSmoothingEnabled = false; ctx.drawImage(img, p.x - w / 2, y - h * 0.38, w, h); // sprite has a shadow below: centre the body, not the canvas
@@ -811,7 +815,11 @@ $('fight').addEventListener('pointerdown', e => {
   if (e.target.closest('#tut, #btnPause')) return;
   e.preventDefault();
   if (e.target.closest('#ammo')) return reload();
-  if (solo && !e.target.closest('#fire')) { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; return; }
+  if (solo && !e.target.closest('#fire')) {
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    if (gyro) shoot(); // with motion aiming, a tap anywhere fires; without it, a tap starts a drag-to-look
+    return;
+  }
   shoot();
 });
 $('fight').addEventListener('pointermove', e => {

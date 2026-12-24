@@ -39,7 +39,7 @@ await p.screenshot({ path: path.join(shotsDir, 'scifi-solo-hud.png') });
 
 // miss: look at the sky
 await p.evaluate(() => { gt.look.pitch = 60; gt.look.yaw = 0; });
-await p.waitForTimeout(50);
+await p.waitForTimeout(600); // view glides to the new aim
 await p.click('#fire');
 assert.equal(await p.evaluate(() => gt.solo.score), 0, 'miss scores nothing');
 assert.equal(await p.evaluate(() => gt.solo.targets.length), 3);
@@ -47,7 +47,7 @@ assert.equal(await p.evaluate(() => gt.solo.targets.length), 3);
 // hit: look straight at a target (freeze its drift so it cannot slide off between frames)
 await p.waitForTimeout(400); // fire cooldown
 await p.evaluate(() => { const t = gt.solo.targets[0]; t.vyaw = 0; gt.look.yaw = t.yaw; gt.look.pitch = t.pitch; });
-await p.waitForTimeout(50);
+await p.waitForTimeout(600); // view glides to the new aim
 await p.click('#fire');
 assert.ok(await p.evaluate(() => gt.solo.score) > 0, 'hit scores');
 assert.equal(await p.evaluate(() => gt.solo.targets.length), 2);

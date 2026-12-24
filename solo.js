@@ -6,13 +6,16 @@ export const SOLO = {
   hp: 100,
   fov: 62,                     // horizontal degrees the screen shows
   wave1: 3, perWave: 1, maxTargets: 12,
-  drift: 8, driftPerWave: 2,   // sideways speed, deg/s
-  approach: 0.14, approachPerWave: 0.02, // closing speed: dist goes 1 (far) to 0 (in your face) at this rate per second
+  drift: 4, driftPerWave: 1.5, // sideways speed, deg/s (wave 1 is gentle so a new player lands hits at once)
+  approach: 0.1, approachPerWave: 0.02, // closing speed: dist goes 1 (far) to 0 (in your face) at this rate per second
+  arc: 90, arcPerWave: 70,     // early waves spawn in front of you, later ones all around (max 360)
   approachShare: 0.4, approachShareMax: 0.9, // share of a wave that comes in to tag you
-  approachDelay: [2, 7],       // seconds before an approacher starts closing in
+  approachDelay: [4, 9],       // seconds before an approacher starts closing in
   tagMs: 3500, tagDmg: 10,     // time a target hovers close before it tags you, and the damage
-  size: 7, closeGrow: 1.6,     // radius in degrees when far; at dist 0 it is size * (1 + closeGrow)
+  size: 9, closeGrow: 1.4,     // radius in degrees when far; at dist 0 it is size * (1 + closeGrow)
   core: 0.38,                  // inner share of the radius that counts as a headshot
+  assist: 1.3,                 // aim assist: a hit counts out to this many radii (phones wobble)
+  aimSlow: 0.25,               // the target under your crosshair moves at this share of its speed
   spawnPitch: 16,              // targets spawn within ± this many degrees of the horizon
   pts: { body: 100, head: 250 },
   pickupEvery: 3, pickupHp: 25,
@@ -25,12 +28,13 @@ const between = ([lo, hi], rand) => lo + rand() * (hi - lo);
 
 export const newRun = () => ({ wave: 0, hp: SOLO.hp, score: 0, shots: 0, hits: 0, heads: 0, targets: [] });
 
-export function makeWave(w, rand = Math.random) {
+// center: the yaw the player faces now, so a new wave starts in view.
+export function makeWave(w, rand = Math.random, center = 0) {
   const n = waveSize(w), comers = Math.round(n * Math.min(SOLO.approachShareMax, SOLO.approachShare + (w - 1) * 0.05));
-  const speed = SOLO.drift + (w - 1) * SOLO.driftPerWave;
+  const speed = SOLO.drift + (w - 1) * SOLO.driftPerWave, arc = Math.min(360, SOLO.arc + (w - 1) * SOLO.arcPerWave);
   const ts = Array.from({ length: n }, (_, i) => ({
     kind: 'target',
-    yaw: wrap(i * 360 / n + (i ? rand() * 30 - 15 : 0)), // the first one is straight ahead, so a new player sees it at once
+    yaw: wrap(center + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * arc / n), // first one straight ahead, the rest fan out to both sides
     pitch: (rand() * 2 - 1) * SOLO.spawnPitch,
     vyaw: (rand() < 0.5 ? -1 : 1) * speed * (0.6 + rand() * 0.8),
     dist: 1, closeMs: 0,
@@ -42,10 +46,11 @@ export function makeWave(w, rand = Math.random) {
 }
 
 // Moves everything by dt seconds. Returns how many tags landed on the player this step.
-export function step(run, dt, rand = Math.random) {
+// focus: the target under the crosshair, slowed so it does not slide away (aim assist).
+export function step(run, dt, rand = Math.random, focus = null) {
   let tags = 0;
   for (const t of run.targets) {
-    t.yaw = wrap(t.yaw + t.vyaw * dt * (t.dist === 0 ? 0.2 : 1)); // hovers almost still when close
+    t.yaw = wrap(t.yaw + t.vyaw * dt * (t.dist === 0 ? 0.2 : 1) * (t === focus ? SOLO.aimSlow : 1)); // hovers almost still when close
     if ((t.approachIn -= dt) > 0) continue;
     t.dist = Math.max(0, t.dist - t.speed * dt);
     if (t.dist > 0) continue;
@@ -69,7 +74,7 @@ export function aimAt(run, view, W) {
   let best = null;
   for (const t of run.targets) {
     const p = project(t, view, W), d = Math.hypot(p.x - W / 2, p.y);
-    if (d <= p.r && (!best || t.dist < best.t.dist)) best = { t, zone: d <= p.r * SOLO.core ? 'head' : 'body' };
+    if (d <= p.r * SOLO.assist && (!best || t.dist < best.t.dist)) best = { t, zone: d <= p.r * SOLO.core ? 'head' : 'body' };
   }
   return best;
 }
@@ -87,3 +92,11 @@ export function fire(run, view, W) {
 }
 
 export const waveCleared = run => !run.targets.some(t => t.kind === 'target');
+
+// Where the rear camera points, from deviceorientation angles (degrees). Uses the full rotation, so it does not jump
+// when the phone is held upright (plain alpha does). Portrait only. yaw: compass-style, pitch: + = up.
+export function viewFromOrientation(alpha, beta, gamma) {
+  const r = Math.PI / 180, cA = Math.cos(alpha * r), sA = Math.sin(alpha * r), cB = Math.cos(beta * r), sB = Math.sin(beta * r), cG = Math.cos(gamma * r), sG = Math.sin(gamma * r);
+  const x = -(cA * sG + cG * sA * sB), y = -(sA * sG - cA * cG * sB), z = -cB * cG; // device -Z (camera) in earth axes
+  return { yaw: Math.atan2(x, y) / r, pitch: Math.asin(Math.max(-1, Math.min(1, z))) / r };
+}
