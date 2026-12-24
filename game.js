@@ -42,9 +42,21 @@ const vibrate = ms => settings.vibe && navigator.vibrate?.(ms);
 
 // Phones only allow sound after a tap, so audio starts (or resumes) on every tap.
 let audio;
+// Your sound files for shooting and reloading; everything else is generated below.
+const sfx = {};
 function initAudio() {
   if (audio) { if (audio.state !== 'running') audio.resume(); return; }
-  try { audio = new AudioContext(); } catch { /* sound is optional */ }
+  try { audio = new AudioContext(); } catch { return; /* sound is optional */ }
+  for (const [k, f] of [['shot', 'submachine-gun.mp3'], ['reload', 'reload_sound.mp3']])
+    fetch('sounds/' + f).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b)).then(buf => { sfx[k] = buf; }).catch(() => {});
+}
+// Plays a loaded file; maxS cuts it short with a quick fade. Returns false if not loaded yet (caller falls back to a generated sound).
+function play(name, maxS) {
+  if (!settings.sound || !audio || !sfx[name]) return false;
+  const s = audio.createBufferSource(), g = audio.createGain(), t = audio.currentTime;
+  s.buffer = sfx[name]; g.gain.value = settings.vol; s.connect(g).connect(audio.destination);
+  if (maxS) { g.gain.setValueAtTime(settings.vol, t + maxS - 0.06); g.gain.linearRampToValueAtTime(0, t + maxS); s.start(t, 0, maxS); } else s.start(t);
+  return true;
 }
 document.addEventListener('pointerdown', initAudio, true);
 // Generated sounds (no files): [wave, start Hz, end Hz, ms, volume]. 'noise' = filtered white noise.
@@ -442,7 +454,7 @@ function hud() {
 
 function reload() {
   if (!fighting || reloading || ammo === RULES.mag) return;
-  reloading = true; hud(); sound('reload');
+  reloading = true; hud(); play('reload') || sound('reload');
   send({ t: 'reload', at: since() });
   gunAnim('reload');
   setTimeout(() => { reloading = false; ammo = RULES.mag; hud(); sound('click'); }, RULES.reloadMs);
@@ -456,7 +468,7 @@ function shoot() {
   if (ammo === 0) return reload();
   lastShot = now; ammo--; shots++;
   if (solo) return soloShot();
-  sound('fire'); gunAnim('go'); muzzle();
+  play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(); // shortcut: 0.3 s slice of the burst file; swap for a single-shot file if it sounds off
   const cx = innerWidth / 2, cy = innerHeight / 2;
   let zone = fresh() ? hitZone(pose, { x: cx, y: cy }) : null;
   const check = zone ? targetCheck(seenSig(), lockSig, selfSig) : 'ok';
@@ -592,7 +604,7 @@ function soloFrame(now) {
   if (waveCleared(solo)) nextWave(soloRid);
 }
 function soloShot() {
-  sound('fire'); gunAnim('go'); muzzle(); vibrate(15);
+  play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(); vibrate(15);
   const r = fire(solo, view, innerWidth), cx = innerWidth / 2, cy = innerHeight / 2, now = performance.now();
   if (r?.kind === 'pickup') { sound('pickup'); big(`+${SOLO.pickupHp} HEALTH`); }
   else if (r) {
@@ -620,7 +632,7 @@ function soloResult() {
   $('resTitle').className = 'banner2 lose'; show('result');
 }
 const TUT = [['LOOK AROUND', 'Turn your phone, or drag the screen, to find targets. Arrows at the edge point to them.'],
-  ['AIM', 'Put the + on a target. The bright core is a headshot and scores more.'],
+  ['AIM', 'Put the + on a target. Hit the centre of a monster for a headshot: more points.'],
   ['FIRE + RELOAD', 'Tap FIRE. 6 shots, then a 2 s reload; tap AMMO to reload early. Shoot targets before they come close and tag you.']];
 function tutorial(done) {
   let i = 0;
@@ -630,6 +642,8 @@ function tutorial(done) {
   $('tutSkip').onclick = end;
   $('tut').classList.remove('hidden'); draw();
 }
+const sprite = n => Object.assign(new Image(), { src: `art/enemies/${n}.png` });
+const SPRITES = { ghost: [1, 2, 3, 4].map(i => sprite('Ghost' + i)), imp: [1, 2, 3].map(i => sprite('ImpFly' + i)) };
 const PAL = { holi: ['#ff4fa3', '#ffb51f', '#3ddc6e', '#3b8cff'], scifi: ['#22e6ff', '#ff2e88', '#b78cff'] };
 function drawSolo(now) {
   const W = innerWidth, H = innerHeight, holi = settings.theme === 'holi', pal = PAL[holi ? 'holi' : 'scifi'];
@@ -647,11 +661,14 @@ function drawSolo(now) {
       ctx.fillStyle = t.c; ctx.beginPath(); ctx.ellipse(p.x, y, p.r * 0.85, p.r, 0, 0, 7); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, y + p.r); ctx.quadraticCurveTo(p.x + p.r * 0.2, y + p.r * 1.4, p.x, y + p.r * 1.8); ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.fill();
-    } else { // drone: ring hull, two rotors, glowing core
-      ctx.strokeStyle = t.c; ctx.fillStyle = 'rgba(6,10,30,.7)';
-      ctx.beginPath(); ctx.arc(p.x, y, p.r * 0.8, 0, 7); ctx.fill(); ctx.stroke();
-      for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(p.x + s * p.r * 0.95, y - p.r * 0.55, p.r * 0.35, p.r * 0.1, 0, 0, 7); ctx.stroke(); }
-      ctx.fillStyle = t.c; ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.fill();
+    } else { // pixel monster: flying imps come in to tag you, ghosts drift
+      const frames = SPRITES[t.approachIn === Infinity ? 'ghost' : 'imp'], img = frames[(now / 140 + t.yaw) % frames.length | 0];
+      if (img.complete && img.naturalWidth) {
+        const h = p.r * 2.2, w = h * img.naturalWidth / img.naturalHeight;
+        ctx.imageSmoothingEnabled = false; ctx.drawImage(img, p.x - w / 2, y - h * 0.38, w, h); // sprite has a shadow below: centre the body, not the canvas
+      }
+      ctx.strokeStyle = t.c; ctx.lineWidth = 2; ctx.globalAlpha = 0.6; // faint headshot ring
+      ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     }
     if (coming && t.kind === 'target') { // warning ring: amber while coming in, magenta countdown when about to tag
       ctx.strokeStyle = close ? '#ff2e88' : '#ffb020'; ctx.lineWidth = close ? 5 : 3;
