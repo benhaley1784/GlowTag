@@ -171,14 +171,14 @@ small { opacity: .75; }
 .theme-scifi #gunImg { filter: drop-shadow(0 0 8px #0ff); }
 .theme-holi #gunImg { filter: drop-shadow(0 0 6px #ff2fa8) saturate(1.3); }
 #gun.go { animation: recoil .12s ease-out; }
-@keyframes recoil { 40% { transform: translateX(-50%) translateY(16px) scale(1.03); } }
+@keyframes recoil { 40% { transform: translateX(-52%) translateY(18px) scale(1.04); } }
 #gun.reload { animation: reload 2s ease-in-out; }
-@keyframes reload { 20%, 80% { transform: translateX(-50%) translateY(45%) rotate(-12deg); } }
+@keyframes reload { 20%, 80% { transform: translateX(-52%) translateY(45%) rotate(-12deg); } }
 /* Muzzle flash sits on the barrel tip of the supplied pistol image. */
 #muzzle { position: absolute; left: 52.3%; top: 1%; width: 90px; height: 90px; transform: translate(-50%, -65%); opacity: 0;
   background: radial-gradient(circle, #fff 0 12%, #ffef7a 22%, #ff9d00 40%, transparent 62%);
   clip-path: polygon(50% 0, 60% 35%, 100% 30%, 66% 55%, 85% 100%, 50% 70%, 15% 100%, 34% 55%, 0 30%, 40% 35%); }
-#muzzle.go { animation: flashfx .09s ease-out; }
+#muzzle.go { animation: flashfx .14s ease-out; }
 @keyframes flashfx { from { opacity: 1; transform: translate(-50%, -65%) scale(1.2) rotate(15deg); } to { opacity: 0; transform: translate(-50%, -65%) scale(.6); } }
 
 #ammo { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 3; min-width: 0; width: 72px; height: 72px; min-height: 0; padding: 0;
@@ -215,7 +215,10 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 #fight.solo { touch-action: none; }
 #fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
 #ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
-#gun { width: min(44vw, 200px); }
+/* gun: big, front sight lined up under the crosshair (sight is at 52% of the image width) */
+#gun { width: min(68vw, 300px); transform: translateX(-52%); bottom: -2vh; }
+#crosshair.kick { animation: kick .12s ease-out; }
+@keyframes kick { 40% { transform: translate(-50%, -50%) scale(1.35); } }
 .solo #timer, .solo #hint { display: none; }
 .solo .bar i:has(#frBar) { visibility: hidden; }
 #frHp { min-width: 56px; }
@@ -415,3 +418,9 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 .tiles small { font: 700 11px var(--display); letter-spacing: 1px; color: var(--dim); text-align: center; } .tiles b { font: 700 26px var(--display); color: var(--gold); }
 .big2 { font-style: normal; }
 .avatar { width: 84px; height: 84px; padding: 16px; border-radius: 50%; background: var(--g-purple); color: #fff; box-shadow: var(--glow); border: 3px solid rgba(255, 255, 255, .5); }
+
+/* hurt: red edges (dark dim with Hide flashes, set in section 2) */
+#flash { box-shadow: inset 0 0 110px 45px rgba(255, 30, 60, .85); }
+.noflash #flash { box-shadow: inset 0 0 90px 40px rgba(0, 0, 0, .75); }
+#muzzle { width: 120px; height: 120px; background: radial-gradient(circle, #fff 0 12%, #9ff6ff 24%, #22d3ff 42%, transparent 64%); }
+.theme-holi #muzzle { background: radial-gradient(circle, #fff 0 12%, #ffd0e8 24%, #ff4fa3 42%, transparent 64%); }

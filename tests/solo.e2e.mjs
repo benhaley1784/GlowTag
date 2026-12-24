@@ -49,6 +49,7 @@ await p.waitForTimeout(400); // fire cooldown
 await p.evaluate(() => { const t = gt.solo.targets[0]; t.vyaw = 0; gt.look.yaw = t.yaw; gt.look.pitch = t.pitch; });
 await p.waitForTimeout(600); // view glides to the new aim
 await p.click('#fire');
+await p.waitForTimeout(40); await p.screenshot({ path: path.join(shotsDir, 'scifi-solo-fire.png') });
 assert.ok(await p.evaluate(() => gt.solo.score) > 0, 'hit scores');
 assert.equal(await p.evaluate(() => gt.solo.targets.length), 2);
 assert.match(await p.textContent('#frHp'), /^[1-9]\d*$/, 'score in HUD');

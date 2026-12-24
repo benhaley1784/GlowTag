@@ -186,12 +186,23 @@ function draw(now) {
     ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--a'); ctx.lineWidth = 3;
     ctx.strokeRect(x - 10, y - 30, Math.max(...xs) - x + 20, Math.max(...ys) - y + 40);
   }
-  if (tracer) { // bullet streak from the gun barrel to the crosshair
-    const t = (now - tracer.at) / 90;
+  if (tracer) { // laser beam from the barrel to the crosshair, then a flare where it lands
+    const t = (now - tracer.at) / BEAM_MS;
     if (t >= 1) tracer = null;
     else {
-      ctx.globalAlpha = 1 - t; ctx.strokeStyle = '#fff6b0'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(tracer.x0, tracer.y0); ctx.lineTo(tracer.x1, tracer.y1); ctx.stroke(); ctx.globalAlpha = 1;
+      const { x0, y0, x1, y1, c, soft } = tracer, f = 1 - t;
+      ctx.lineCap = 'round';
+      const layers = soft ? [[4, 0.6, c]] : [[18, 0.22, c], [8, 0.55, c], [3, 1, '#fff']]; // glow, colour, hot core
+      for (const [w, a, col] of layers) {
+        ctx.globalAlpha = a * f; ctx.strokeStyle = col; ctx.lineWidth = w * (0.6 + 0.4 * f);
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      }
+      if (!soft) {
+        const g = ctx.createRadialGradient(x1, y1, 0, x1, y1, 14 + 30 * t);
+        g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.35, c); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = f; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x1, y1, 14 + 30 * t, 0, 7); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
   }
   for (const p of parts) {
@@ -207,11 +218,16 @@ function draw(now) {
   for (const f of floats) { const k = (now - f.at) / 700; ctx.globalAlpha = 1 - k; ctx.fillStyle = f.c; ctx.fillText(f.text, f.x, f.y - k * 50); }
   ctx.globalAlpha = 1;
 }
+// Every shot is visible: beam + flare + crosshair kick. Hide flashes keeps a thin, dim beam so you still see you fired.
+const BEAM_MS = 150;
 function muzzle() {
-  const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height / 2;
-  pulse($('muzzle'));
-  if (!settings.noflash) tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now() };
+  const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height * 0.6;
+  pulse($('muzzle')); pulse($('crosshair'), 'kick');
+  const c = document.body.classList.contains('theme-holi') ? '#ff4fa3' : '#3de8ff';
+  tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now(), c, soft: settings.noflash };
 }
+// Small sparks where a missed shot lands, so a miss still feels like a shot.
+const missSparks = (x, y) => parts.push(...Array.from({ length: 10 }, () => { const a = Math.random() * 7, v = 2 + Math.random() * 3; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, kind: 'spark', c: '#cfe', r: 2 }; }));
 
 // Average colour of a body box (between the given points), shrunk to avoid background.
 const regionColor = (idx, shrinkX, shrinkY) => {
@@ -629,7 +645,7 @@ function soloShot() {
     hits++; burst(cx, cy, r.zone === 'head'); pulse($('hitmark')); sound(r.zone === 'head' ? 'head' : 'hit');
     floats.push({ text: '+' + r.pts, x: cx, y: cy - 40, c: r.zone === 'head' ? '#ffb020' : '#fff', at: now });
     if (r.zone === 'head') { heads++; big('HEADSHOT!'); freezeUntil = now + 60; } // hit-stop
-  } else big('MISS');
+  } else { big('MISS'); missSparks(cx, cy); }
   if (ammo === 0) reload();
   hud();
 }
