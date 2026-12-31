@@ -1,12 +1,15 @@
-import { RULES, hitZone, rgbToHsv, targetCheck, lockQuality, outcome, validMsg, shotGuard, cleanName, recordMatch, bumpDay, titles, DARE_COUNT } from './rules.js';
-import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, wrap, viewFromOrientation } from './solo.js';
+import { RULES, hitZone, rgbToHsv, targetCheck, lockQuality, outcome, validMsg, shotGuard, cleanName, cleanDare, trackHint, recordMatch, bumpDay, titles, GUNS, gunById, earn, owns, gunOf, buyGun, migrateNova } from './rules.js';
+import { SOLO, newRun, makeWave, step, project, aimAt, fire, bonus, waveCleared, wrap, viewFromOrientation } from './solo.js';
 
-const VERSION = '0.8';
+const VERSION = '0.10'; // both phones must match: raise it when messages or the GUNS table change
 const MP = 'vendor/mediapipe';
 // Placeholder dares that follow the GDD rules (safe, legal, no strangers, no money, nothing humiliating). Replace with your list.
-const DARES = ['Sing a song in the lift', 'Dance for 10 seconds', 'Give everyone here a compliment', 'Do your best Bollywood dialogue',
-  'Walk like a model for 10 steps', 'Speak only in rhymes for 1 minute', 'Do 10 jumping jacks'];
-console.assert(DARES.length === DARE_COUNT);
+const DARES = {
+  light: ['Sing a song in the lift', 'Dance for 10 seconds', 'Give everyone here a compliment', 'Do your best Bollywood dialogue',
+    'Walk like a model for 10 steps', 'Speak only in rhymes for 1 minute', 'Do 10 jumping jacks'],
+  spicy: ['Act out how you lost, in slow motion', 'Do your best impression of the winner', 'Tell us your most embarrassing story',
+    'Give a 30-second speech praising the winner', 'Sing everything you say for 2 minutes', 'Dance to a song the winner picks', 'Read your last search out loud like the news'],
+};
 
 const $ = id => document.getElementById(id);
 const video = $('cam'), cv = $('overlay'), ctx = cv.getContext('2d');
@@ -16,7 +19,8 @@ const sampler = document.createElement('canvas').getContext('2d', { willReadFreq
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('gt.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('gt.' + k, JSON.stringify(v)); } catch { /* private mode: play still works */ } };
 const settings = { name: '', theme: 'scifi', sound: true, vol: 0.8, vibe: true, noflash: false, lang: 'en', safe: false, ...load('settings', {}) };
-const profile = load('profile', {});
+const profile = load('profile', {}); migrateNova(profile);
+let gun = gunOf(profile), friendGun = GUNS[0];
 const saveSettings = () => save('settings', settings);
 
 // ---------- state ----------
@@ -26,18 +30,26 @@ let lockSig = null, selfSig = null, myLocked = false, friendLocked = false;
 let fightStart = 0;
 const since = () => Math.max(0, Math.round(performance.now() - fightStart)); // ms since FIGHT on this phone
 let hp, friendHp, ammo, reloading, lastShot, shots, hits, heads, wrongs, roundEnd = 0, fighting = false, ending = false, timerId;
-let dareIdx = 0, bo = 1, myWins = 0, frWins = 0, seriesOver = true, roundNo = 0, seriesHeads = 0;
+let dare = '', bo = 1, myWins = 0, frWins = 0, seriesOver = true, roundNo = 0, seriesHeads = 0;
 let wantAgain = false, friendWantsAgain = false, friendGone = false, guard = shotGuard();
 
 function show(id) {
-  if (id === 'home') homeStats();
+  if (id === 'home') { shown = GUNS.indexOf(gun); homeStats(); }
+  if (id === 'home' || id === 'duel') $(id).querySelector('h1, h2').after($('notices')); // room links open duel directly
   screen = id;
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
 }
 function message(text) { clearKo(); fighting = false; clearInterval(timerId); $('msgText').textContent = text; show('msg'); }
 function pulse(el, cls = 'go') { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 function gunAnim(cls) { const g = $('gun'); g.className = ''; void g.offsetWidth; g.className = cls; } // one animation at a time
-function big(text) { $('bigtext').textContent = text; pulse($('bigtext')); }
+function big(text, head = false) { $('bigtext').textContent = text; $('bigtext').classList.toggle('head', head); pulse($('bigtext')); }
+let headFlashAt = -Infinity;
+function headshot() { // same moment for the shooter and the player who was hit
+  big('HEADSHOT!', true); sound('head'); sound('boom');
+  const now = performance.now();
+  if (now - headFlashAt > 500) { headFlashAt = now; pulse($('headflash')); } // seizure safety: never more than 2 full-screen flashes a second
+}
+function coins(zone) { earn(profile, zone); save('profile', profile); }
 const vibrate = ms => settings.vibe && navigator.vibrate?.(ms);
 
 // Phones only allow sound after a tap, so audio starts (or resumes) on every tap.
@@ -62,7 +74,7 @@ document.addEventListener('pointerdown', initAudio, true);
 // Generated sounds (no files): [wave, start Hz, end Hz, ms, volume]. 'noise' = filtered white noise.
 const SFX = {
   click: ['square', 900, 700, 40, 0.05], confirm: ['triangle', 660, 990, 120, 0.09], fire: ['noise', 2400, 300, 110, 0.35],
-  hit: ['triangle', 900, 500, 90, 0.12], head: ['square', 1300, 2100, 150, 0.1], reload: ['sawtooth', 180, 420, 240, 0.06],
+  hit: ['triangle', 900, 500, 90, 0.12], head: ['square', 1300, 2100, 300, 0.25], boom: ['noise', 5000, 120, 500, 0.7], reload: ['sawtooth', 180, 420, 240, 0.06],
   hurt: ['sawtooth', 220, 70, 260, 0.14], ko: ['sawtooth', 500, 35, 700, 0.18], win: ['triangle', 520, 1040, 500, 0.12],
   lose: ['triangle', 420, 140, 650, 0.12], wave: ['square', 440, 880, 260, 0.07], pickup: ['sine', 600, 1400, 220, 0.12],
 };
@@ -141,19 +153,24 @@ function loop() {
     lastTs = now;
     const lm = landmarker.detectForVideo(video, now).landmarks[0];
     if (lm) { rawPose = lm; pose = toScreen(lm); poseAt = now; }
-    if (screen === 'fight') aimHint();
   }
+  if (screen === 'fight' && !solo) aimHint(now);
   if (screen === 'lock') autoLock(now); // outside the camera check so the 10 s give-up still fires if the camera stalls
   draw(now);
 }
-// Crosshair turns red and says TAP NOW when it is on the friend, so new players see what to do.
-let onTarget = null;
-function aimHint() {
-  const on = fresh() && !!hitZone(pose, { x: innerWidth / 2, y: innerHeight / 2 });
-  if (on === onTarget) return;
-  onTarget = on;
-  $('crosshair').classList.toggle('on', on);
-  $('hint').textContent = on ? 'TAP NOW!' : pose && fresh() ? 'Move the + onto your friend' : 'Point the camera at your friend';
+// The crosshair shows what a tap would hit right now: red = body, gold = head. So a body hit never looks like a missed headshot.
+function crosshair(zone) { $('crosshair').classList.toggle('on', !!zone); $('crosshair').classList.toggle('head', zone === 'head'); }
+function aimHint(now) {
+  const zone = fresh() ? hitZone(pose, { x: innerWidth / 2, y: innerHeight / 2 }) : null;
+  crosshair(zone);
+  $('hint').textContent = zone === 'head' ? 'HEAD! TAP NOW!' : zone ? 'TAP NOW!' : fresh() ? 'Move the + onto your friend' : whyNot(now);
+}
+// Tells the player what to fix when the tracker cannot see the friend. Checked once a second, so the text can be read.
+let why = '', whyAt = -Infinity;
+function whyNot(now) {
+  if (now - whyAt < 1000) return why;
+  whyAt = now;
+  return why = video.readyState < 2 ? 'Starting the camera...' : trackHint(avgColor(0, 0, video.videoWidth, video.videoHeight).v, fresh());
 }
 // ---------- effects (one canvas, drawn only while something is on it) ----------
 const THEME_FX = {
@@ -161,8 +178,8 @@ const THEME_FX = {
   scifi: { colors: ['#0ff', '#7af', '#f0f', '#fff'], kind: 'spark' },
 };
 let parts = [], tracer = null, drawn = false, floats = [], fx = [];
-// Sprite-sheet effects cut from art/Sci-Fi Shooter VFX Sprite Sheet.png: 160px square frames in one row.
-const FX = { hit: { img: Object.assign(new Image(), { src: 'art/fx-hit.png' }), n: 7, ms: 260 }, flash: { img: Object.assign(new Image(), { src: 'art/fx-flash.png' }), n: 8, ms: 160 } };
+// Sprite-sheet effects cut from art/Sci-Fi Shooter VFX Sprite Sheet.png: 160px square frames in one row. dx: how far each frame's art sits off-centre.
+const FX = { hit: { img: Object.assign(new Image(), { src: 'art/fx-hit.png' }), n: 7, ms: 260, dx: [1, -12, -15, -8, 7, 18, 14] }, flash: { img: Object.assign(new Image(), { src: 'art/fx-flash.png' }), n: 8, ms: 160, dx: [3, -30, -36, -31, -19, -8, 8, 9] } };
 const addFx = (k, x, y, size, n = FX[k].n) => { if (!settings.noflash) fx.push({ k, x, y, size, n, at: performance.now() }); };
 function burst(x, y, big) {
   addFx('hit', x, y, big ? 220 : 160);
@@ -194,22 +211,19 @@ function draw(now) {
     const t = (now - tracer.at) / BEAM_MS;
     if (t >= 1) tracer = null;
     else {
-      const { x0, y0, c, soft, trail } = tracer, f = 1 - t;
-      let { x1, y1 } = tracer, sx = x0, sy = y0;
-      { // the shot visibly flies muzzle -> aim point in the first 60% (laser: long trail, pistol: short streak)
-        const k = Math.min(1, t / 0.6), k0 = Math.max(0, k - trail);
-        sx = x0 + (x1 - x0) * k0; sy = y0 + (y1 - y0) * k0; x1 = x0 + (x1 - x0) * k; y1 = y0 + (y1 - y0) * k;
-      }
+      const { x0, y0, x1, y1, c, soft } = tracer, f = 1 - t;
       ctx.lineCap = 'round';
       const layers = soft ? [[4, 0.6, c]] : [[18, 0.22, c], [8, 0.55, c], [3, 1, '#fff']]; // glow, colour, hot core
       for (const [w, a, col] of layers) {
         ctx.globalAlpha = a * f; ctx.strokeStyle = col; ctx.lineWidth = w * (0.6 + 0.4 * f);
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
       }
-      if (!soft && t >= 0.6) {
-        const g = ctx.createRadialGradient(x1, y1, 0, x1, y1, 14 + 30 * t);
-        g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.35, c); g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = f; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x1, y1, 14 + 30 * t, 0, 7); ctx.fill();
+      if (!soft) {
+        for (const [x, y, r] of [[x0, y0, 55], [x1, y1, 14 + 30 * t]]) { // muzzle flash, impact
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(0.35, c); g.addColorStop(1, c + '00'); // same colour, see-through
+          ctx.globalAlpha = f; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+        }
       }
       ctx.globalAlpha = 1;
     }
@@ -217,7 +231,7 @@ function draw(now) {
   fx = fx.filter(e => now - e.at < FX[e.k].ms * e.n / FX[e.k].n);
   for (const e of fx) {
     const s = FX[e.k], i = Math.min(e.n - 1, (now - e.at) / s.ms * s.n | 0);
-    if (s.img.complete && s.img.naturalWidth) ctx.drawImage(s.img, i * 160, 0, 160, 160, e.x - e.size / 2, e.y - e.size / 2, e.size, e.size);
+    if (s.img.complete && s.img.naturalWidth) ctx.drawImage(s.img, i * 160, 0, 160, 160, e.x - e.size / 2 - s.dx[i] * e.size / 160, e.y - e.size / 2, e.size, e.size);
   }
   for (const p of parts) {
     p.x += p.vx; p.y += p.vy; p.vx *= 0.9; p.vy = p.vy * 0.9 + (p.kind === 'powder' ? 0.15 : 0.3); p.life -= p.kind === 'powder' ? 0.022 : 0.045;
@@ -234,18 +248,26 @@ function draw(now) {
 }
 // Every shot is visible: beam + flare + crosshair kick. Hide flashes keeps a thin, dim beam so you still see you fired.
 const BEAM_MS = 220;
-// The camera decides the aim point (x1, y1: crosshair, or the target it hit); the gun's muzzle decides where the shot starts.
-function muzzle(x1 = innerWidth / 2, y1 = innerHeight / 2) {
+// Hits are decided at the screen centre; the beam is only drawn, from the gun's muzzle to the crosshair.
+function muzzle() {
   const m = $('muzzle').getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height / 2;
   pulse($('crosshair'), 'kick');
-  const holi = document.body.classList.contains('theme-holi'), c = holi ? '#ffb347' : '#3de8ff';
-  holi ? addFx('flash', x, y, 150) : addFx('hit', x, y, 130, 3); // pistol: fire flash; laser: blue star
-  tracer = { x0: x, y0: y, x1, y1, at: performance.now(), c, soft: settings.noflash, trail: holi ? 0.35 : 0.7 };
+  const starter = gun === GUNS[0], holi = starter && document.body.classList.contains('theme-holi'), c = holi ? '#ffb347' : gun.c;
+  if (starter) holi ? addFx('flash', x, y, 150) : addFx('hit', x, y, 130, 3); // the sprites are orange and blue: other guns only get the flare in their own colour
+  tracer = { x0: x, y0: y, x1: innerWidth / 2, y1: innerHeight / 2, at: performance.now(), c, soft: settings.noflash };
 }
 // Small sparks where a missed shot lands, so a miss still feels like a shot.
 const missSparks = (x, y) => addFx('hit', x, y, 90) || parts.push(...Array.from({ length: 10 }, () => { const a = Math.random() * 7, v = 2 + Math.random() * 3; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.7, kind: 'spark', c: '#cfe', r: 2 }; }));
 
 // Average colour of a body box (between the given points), shrunk to avoid background.
+function avgColor(x, y, w, h) { // average colour of a part of the camera picture, in video pixels
+  sampler.drawImage(video, x, y, w, h, 0, 0, 16, 16);
+  const d = sampler.getImageData(0, 0, 16, 16).data;
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  const n = d.length / 4;
+  return rgbToHsv(r / n, g / n, b / n);
+}
 const regionColor = (idx, shrinkX, shrinkY) => {
   if (!rawPose) return null;
   const p = idx.map(i => rawPose[i]), vw = video.videoWidth, vh = video.videoHeight;
@@ -254,12 +276,7 @@ const regionColor = (idx, shrinkX, shrinkY) => {
   const mx = (x1 - x0) * shrinkX, my = (y1 - y0) * shrinkY;
   x0 += mx; x1 -= mx; y0 += my; y1 -= my;
   if (x1 <= x0 || y1 <= y0) return null;
-  sampler.drawImage(video, x0 * vw, y0 * vh, (x1 - x0) * vw, (y1 - y0) * vh, 0, 0, 16, 16);
-  const d = sampler.getImageData(0, 0, 16, 16).data;
-  let r = 0, g = 0, b = 0;
-  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-  const n = d.length / 4;
-  return rgbToHsv(r / n, g / n, b / n);
+  return avgColor(x0 * vw, y0 * vh, (x1 - x0) * vw, (y1 - y0) * vh);
 };
 // Colour signature of the person in view: shirt (shoulders to hips) and trousers (hips to knees).
 function seenSig() {
@@ -276,16 +293,14 @@ const send = msg => conn?.open && conn.send(msg);
 const code = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
 const ROOM_RE = /^[A-HJ-NP-Z2-9]{6}$/;
 // Mobile networks (Jio/Airtel) often block direct phone-to-phone links, so a TURN relay is required.
-// shortcut: public Open Relay login, unverified and shared by everyone; replace with your own free Metered credentials before a big launch.
-const PEER_OPTS = {
-  config: {
-    iceServers: [
-      { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
-      { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
-      { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-    ],
-  },
-};
+// The relay login comes from netlify/functions/relay.mjs; without it only direct links work.
+const PEER_OPTS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
+async function loadRelay() {
+  try {
+    const r = await fetch('relay', { signal: AbortSignal.timeout(5000) });
+    if (r.ok) PEER_OPTS.config.iceServers = (await r.json()).iceServers;
+  } catch { /* direct links still work */ }
+}
 const CONNECT_MS = 20000;
 let connectTimer;
 function connectWatchdog() {
@@ -363,7 +378,7 @@ function rejoinServer() {
 function lobbyCards() { $('lbMe').textContent = (settings.name || 'You').toUpperCase(); $('lbFriend').textContent = 'WAITING...'; }
 function setup(c) {
   conn = c; friendGone = false;
-  conn.on('open', () => { if (conn === c) send({ t: 'hello', v: VERSION, name: settings.name }); });
+  conn.on('open', () => { if (conn === c) send({ t: 'hello', v: VERSION, name: settings.name, gun: gun.id }); });
   conn.on('data', raw => { if (conn === c) { const m = validMsg(raw); if (m) onMsg(m); } });
   conn.on('close', () => conn === c && friendLeft());
   conn.on('error', () => conn === c && friendLeft());
@@ -384,14 +399,14 @@ function onMsg(m) {
     case 'hello':
       if (helloSeen) return;
       if (m.v !== VERSION) return message('Versions differ. Both of you reload the link.');
-      helloSeen = true; friendName = m.name; clearTimeout(connectTimer);
+      helloSeen = true; friendName = m.name; friendGun = gunById(m.gun); clearTimeout(connectTimer);
       $('frName').textContent = $('lbFriend').textContent = friendName.toUpperCase();
       if (screen === 'lobby') goLock();
       break;
     case 'locked': friendLocked = true; selfSig = m.sig; updateLock(); break;
     case 'start':
       if (isHost || fighting) return; // only the host starts rounds
-      dareIdx = m.dare; bo = m.bo; applyTheme(m.theme);
+      dare = m.dare; bo = m.bo; applyTheme(m.theme);
       startRound(m.next);
       break;
     // Accepted from the countdown on: the host starts a moment earlier, so its first shots can arrive before our FIGHT.
@@ -399,6 +414,7 @@ function onMsg(m) {
     case 'shot': if (screen === 'fight' && !ending && guard.shot(m.at, since()) && m.zone) takeHit(m.zone); break;
     case 'hp': if (!isHost && fighting) { friendHp = m.hp; hud(); } break; // host's real health, so both screens agree
     case 'over': if (!isHost && (fighting || ending)) finish(m.hostHp, m.guestHp); break;
+    case 'dare': if (seriesOver && ['fight', 'result', 'rec'].includes(screen)) swapDare(m.dare); break; // the loser used their swap
     case 'again': friendWantsAgain = true; tryAgain(); break;
   }
 }
@@ -423,7 +439,7 @@ function autoLock(now) {
     lockSeenSince ||= now;
     $('lockMine').textContent = 'Found! Hold steady...';
     if (now - lockSeenSince >= LOCK_STEADY_MS) return doLock(seen);
-  } else lockSeenSince = 0;
+  } else { lockSeenSince = 0; $('lockMine').textContent = whyNot(now); }
   if (now >= lockDeadline) doLock(null);
 }
 function doLock(seen) {
@@ -439,12 +455,13 @@ function updateLock() {
   $('lockStatus').textContent = practice ? 'Practice mode' : `${friendName}: ${friendLocked ? 'ready' : 'getting ready...'}` + (QUALITY[q] ? ' · ' + QUALITY[q] : '');
   if (myLocked && friendLocked && (isHost || practice)) setTimeout(() => { if (screen === 'lock') hostStart(false); }, 1200); // a moment to read the status
 }
-const pickDare = () => { const v = $('dareSel').value; return v === '' ? crypto.getRandomValues(new Uint8Array(1))[0] % DARES.length : +v; };
+const pick = list => list[crypto.getRandomValues(new Uint8Array(1))[0] % list.length];
+const pickDare = () => { const v = $('dareSel').value; return v === 'custom' ? cleanDare($('dareOwn').value) || pick(DARES.light) : DARES[v] ? pick(DARES[v]) : v; };
 function hostStart(next) {
-  if (!next) { dareIdx = pickDare(); bo = practice ? 1 : +$('modeSel').value; }
+  if (!next) { dare = pickDare(); bo = practice ? 1 : +$('modeSel').value; }
   const theme = practice ? settings.theme : document.querySelector('input[name=matchTheme]:checked').value;
   applyTheme(theme);
-  send({ t: 'start', dare: dareIdx, bo, next, theme });
+  send({ t: 'start', dare, bo, next, theme });
   startRound(next);
 }
 
@@ -452,7 +469,7 @@ function hostStart(next) {
 function startRound(next) {
   if (!next) { myWins = frWins = roundNo = seriesHeads = 0; }
   roundNo++; seriesOver = false;
-  hp = friendHp = RULES.hp; ammo = RULES.mag; reloading = false; lastShot = 0; guard = shotGuard();
+  hp = friendHp = RULES.hp; ammo = gun.mag; reloading = false; lastShot = 0; guard = shotGuard(friendGun);
   shots = hits = heads = wrongs = 0; setStreak(0); wantAgain = friendWantsAgain = false; ending = false; fighting = false;
   clearInterval(timerId);
   hud(); show('fight');
@@ -462,7 +479,7 @@ function startRound(next) {
   const count = () => {
     if (screen !== 'fight') return;
     if (n > 0) { big(bo > 1 && n === RULES.countdownS ? `ROUND ${roundNo}` : String(n)); n--; sound('click'); setTimeout(count, 1000); return; }
-    big('FIGHT!'); sound('wave'); onTarget = null;
+    big('FIGHT!'); sound('wave');
     fighting = true; roundEnd = performance.now() + RULES.roundS * 1000;
     timerId = setInterval(tick, 200);
   };
@@ -480,23 +497,23 @@ function hud() {
   $('myHp').textContent = hp; $('myBar').style.width = hp + '%';
   if (solo) { $('frName').textContent = 'WAVE ' + (solo.wave || 1); $('frHp').textContent = solo.score; }
   else { $('frHp').textContent = practice ? '-' : friendHp; $('frBar').style.width = (practice ? 100 : friendHp) + '%'; }
-  $('ammo').firstChild.textContent = reloading ? '...' : `${ammo}/${RULES.mag}`;
+  $('ammo').firstElementChild.textContent = reloading ? '...' : `${ammo}/${gun.mag}`;
   $('ammo').classList.toggle('low', ammo <= 2 && !reloading);
 }
 
 function reload() {
-  if (!fighting || reloading || ammo === RULES.mag) return;
+  if (!fighting || reloading || ammo === gun.mag) return;
   reloading = true; hud(); play('reload') || sound('reload');
   send({ t: 'reload', at: since() });
   gunAnim('reload');
-  setTimeout(() => { reloading = false; ammo = RULES.mag; hud(); sound('click'); }, RULES.reloadMs);
+  setTimeout(() => { reloading = false; ammo = gun.mag; hud(); sound('click'); }, gun.reloadMs);
 }
 
 function shoot() {
   const now = performance.now();
   if (!fighting) return big(ending ? '' : 'WAIT...'); // taps never do nothing silently
   if (reloading) return big('RELOADING');
-  if (now - lastShot < RULES.fireGapMs) return;
+  if (now - lastShot < gun.fireGapMs) return;
   if (ammo === 0) return reload();
   lastShot = now; ammo--; shots++;
   if (solo) return soloShot();
@@ -506,14 +523,15 @@ function shoot() {
   const check = zone ? targetCheck(seenSig(), lockSig, selfSig) : 'ok';
   if (check !== 'ok') { zone = null; wrongs++; big(check === 'self' ? "THAT'S YOU! (mirror)" : 'WRONG TARGET'); }
   setStreak(zone ? streak + 1 : 0);
-  if (!zone) { if (check === 'ok') big('MISS'); parts.push(...Array.from({ length: 8 }, () => ({ x: cx, y: cy, vx: (Math.random() - .5) * 3, vy: (Math.random() - .5) * 3, life: .6, kind: 'powder', c: '#bbb', r: 3 }))); }
+  if (!zone) { if (check === 'ok') big(fresh() ? 'MISS' : 'LOST SIGHT'); parts.push(...Array.from({ length: 8 }, () => ({ x: cx, y: cy, vx: (Math.random() - .5) * 3, vy: (Math.random() - .5) * 3, life: .6, kind: 'powder', c: '#bbb', r: 3 }))); }
   send({ t: 'shot', zone, at: since() }); // misses too, so the friend's phone can count our magazine
   if (zone) {
-    hits++; big(zone === 'head' ? 'HEADSHOT! -' + RULES.head : 'HIT! -' + RULES.body); if (zone === 'head') heads++;
-    burst(cx, cy, zone === 'head'); pulse($('hitmark')); sound(zone === 'head' ? 'head' : 'hit');
-    floats.push({ text: '-' + RULES[zone], x: cx, y: cy - 40, c: zone === 'head' ? '#ffb020' : '#fff', at: now });
+    hits++; coins(zone);
+    if (zone === 'head') { heads++; headshot(); } else { big('HIT! -' + gun.body); sound('hit'); }
+    burst(cx, cy, zone === 'head'); pulse($('hitmark'));
+    floats.push({ text: '-' + gun[zone], x: cx, y: cy - 40, c: zone === 'head' ? '#ffb020' : '#fff', at: now });
     if (!practice) {
-      friendHp = Math.max(0, friendHp - RULES[zone]); // we know our own damage; the friend cannot refuse it
+      friendHp = Math.max(0, friendHp - gun[zone]); // we know our own damage; the friend cannot refuse it
       if (isHost && friendHp === 0) endSoon();
     }
   }
@@ -524,8 +542,9 @@ function shoot() {
 // The target's phone owns its health; shots arrive already checked by validMsg and the shot guard.
 function takeHit(zone) {
   if (hp <= 0) return;
-  hp = Math.max(0, hp - RULES[zone]);
+  hp = Math.max(0, hp - friendGun[zone]);
   pulse($('flash')); pulse(document.body, 'shake'); vibrate(zone === 'head' ? 200 : 80); sound('hurt');
+  if (zone === 'head') headshot();
   hud();
   if (isHost) { send({ t: 'hp', hp }); if (hp === 0) endSoon(); }
 }
@@ -542,9 +561,9 @@ function endSoon(wait = 250) {
 }
 
 function statTiles(acc, h, hd) { $('rsAcc').textContent = acc + '%'; $('rsHits').textContent = h; $('rsHeads').textContent = hd; }
-// Hit streak: hits in a row, shown from 2 up; a miss resets it.
+// Hit streak: hits in a row, shown from 2 up; a miss resets it. Solo shows the points multiplier it earns.
 let streak = 0;
-function setStreak(n) { streak = n; $('streak').classList.toggle('hidden', n < 2); $('streakN').textContent = 'x' + n; if (n >= 2) pulse($('streak')); }
+function setStreak(n) { streak = n; $('streak').classList.toggle('hidden', n < 2); $('streak').firstElementChild.textContent = solo ? 'STREAK ' + n : 'STREAK'; $('streakN').textContent = 'x' + (solo ? bonus(n) : n); if (n >= 2) pulse($('streak')); }
 function finish(hostHp, guestHp) {
   fighting = false; ending = false; clearInterval(timerId);
   const me = isHost || practice ? hostHp : guestHp, them = isHost ? guestHp : hostHp;
@@ -561,15 +580,25 @@ function finish(hostHp, guestHp) {
   statTiles(acc, hits, heads);
   $('resNote').textContent = [wrongs && `Wrong target ${wrongs}`, friendGone && friendName + ' left'].filter(Boolean).join(' · ');
   $('resDareBox').classList.toggle('hidden', !seriesOver);
-  $('resDare').textContent = DARES[dareIdx];
+  $('resDare').textContent = dare;
+  $('btnSwap').classList.toggle('hidden', !(practice || final === 'lose' || (final === 'draw' && isHost))); // one phone only, so both show the same dare
   $('btnAgain').classList.toggle('hidden', friendGone);
   $('btnAgain').disabled = false; $('btnAgain').textContent = seriesOver ? 'REMATCH' : 'NEXT ROUND';
   if (seriesOver && !practice) {
-    recordMatch(profile, { friend: friendName, result: final, dare: DARES[dareIdx], headshots: seriesHeads });
+    recordMatch(profile, { friend: friendName, result: final, dare, headshots: seriesHeads });
     save('profile', profile);
   }
   knockout(label[r], r, () => screen === 'fight' && show('result'));
 }
+// Opt-out: one swap a match for whoever has to do the dare, always to a light one.
+function swapDare(d) {
+  dare = $('resDare').textContent = $('recDare').textContent = d;
+  if (!practice) { profile.history[0].dare = d; save('profile', profile); }
+}
+$('btnSwap').onclick = () => {
+  $('btnSwap').classList.add('hidden'); sound('click');
+  swapDare(pick(DARES.light.filter(d => d !== dare))); send({ t: 'dare', dare });
+};
 // Knockout: freeze ~400 ms, darken, stamp, then move on. No replay: camera frames are not buffered.
 let koRid = 0;
 function knockout(text, kind, then) {
@@ -586,7 +615,7 @@ function clearKo() { koRid++; $('ko').className = 'hidden'; }
 
 // Rematch keeps the lock and goes straight to the countdown.
 function tryAgain() {
-  if (practice) { dareIdx = pickDare(); return startRound(false); }
+  if (practice) { dare = pickDare(); return startRound(false); }
   if (isHost && wantAgain && friendWantsAgain) hostStart(!seriesOver);
 }
 $('btnAgain').onclick = () => {
@@ -599,7 +628,7 @@ $('btnAgain').onclick = () => {
 // ---------- solo ----------
 // No friend, no pose model: targets on a canvas around the player, found by turning the phone (or dragging).
 const SMOOTH = 14; // view smoothing per second: higher = snappier, lower = steadier
-let solo = null, soloRid = 0, soloLast = 0, freezeUntil = 0, gyro = null, gyroBase = null, drag = null;
+let solo = null, soloRid = 0, soloLast = 0, freezeUntil = 0, gyro = null, gyroBase = null, drag = null, soloTip = false;
 const look = { yaw: 0, pitch: 0 }; // drag offset; the whole view when there is no gyro
 const view = { yaw: 0, pitch: 0 };
 addEventListener('deviceorientation', e => {
@@ -614,17 +643,19 @@ async function startSolo() {
   const rid = ++soloRid;
   solo = newRun(); isHost = false; practice = false;
   Object.assign(look, { yaw: 0, pitch: 0 }); Object.assign(view, { yaw: 0, pitch: gyro?.pitch ?? 0 }); gyroBase = null; floats = []; parts = []; freezeUntil = 0; soloLast = performance.now();
-  ammo = RULES.mag; reloading = false; lastShot = 0; shots = hits = heads = wrongs = 0; setStreak(0); ending = false; fighting = false;
+  drag = null; ammo = gun.mag; reloading = false; lastShot = 0; shots = hits = heads = wrongs = 0; setStreak(0); ending = false; fighting = false;
   $('pause').classList.add('hidden'); $('fight').classList.add('solo'); hud(); show('fight');
   await motion; await startCamera(false); // camera is only the backdrop: solo still plays if it is blocked
   if (rid !== soloRid || screen !== 'fight') return;
-  load('soloTut', false) ? nextWave(rid) : tutorial(() => nextWave(rid));
+  soloTip = !load('soloTut', false); // first run: tips under the crosshair until wave 1 is cleared
+  nextWave(rid);
 }
 function nextWave(rid) {
   if (rid !== soloRid || screen !== 'fight') return;
+  if (solo.wave === 1) { soloTip = false; save('soloTut', true); }
   solo.wave++; solo.targets = []; solo.spawning = true; fighting = true; hud();
   big('WAVE ' + solo.wave); sound('wave');
-  setTimeout(() => { if (rid === soloRid && solo.hp > 0) { solo.targets = makeWave(solo.wave, Math.random, view.yaw); solo.spawning = false; } }, SOLO.waveBannerMs);
+  setTimeout(() => { if (rid === soloRid && solo.hp > 0) { solo.targets = makeWave(solo.wave, Math.random, view.yaw, view.pitch); solo.spawning = false; } }, SOLO.waveBannerMs);
 }
 function soloFrame(now) {
   const dt = Math.min(0.1, (now - soloLast) / 1000); soloLast = now;
@@ -634,7 +665,8 @@ function soloFrame(now) {
   const k = 1 - Math.exp(-dt * SMOOTH);
   view.yaw = wrap(view.yaw + wrap(yaw - view.yaw) * k); view.pitch += (Math.max(-80, Math.min(80, pitch)) - view.pitch) * k;
   const aimed = aimAt(solo, view, innerWidth);
-  $('crosshair').classList.toggle('on', !!aimed);
+  crosshair(aimed?.t.kind === 'target' && aimed.zone);
+  $('hint').textContent = !soloTip ? '' : aimed ? 'Tap anywhere to FIRE' : 'Turn or drag: put the + on a monster';
   if (!fighting || now < freezeUntil || solo.spawning) return;
   const tags = step(solo, dt, Math.random, aimed?.t);
   if (tags) {
@@ -655,14 +687,15 @@ $('btnPauseHome').onclick = () => goHome();
 function soloShot() {
   const a = aimAt(solo, view, innerWidth), p = a && project(a.t, view, innerWidth); // aim assist may hit a target just off-centre
   const cx = p ? p.x : innerWidth / 2, cy = p ? innerHeight / 2 + p.y : innerHeight / 2, now = performance.now();
-  play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(cx, cy); vibrate(15);
-  const r = fire(solo, view, innerWidth);
-  if (r?.kind !== 'pickup') setStreak(r ? streak + 1 : 0);
+  play('shot', 0.3) || sound('fire'); gunAnim('go'); muzzle(); vibrate(15);
+  const r = fire(solo, view, innerWidth, gun.body / GUNS[0].body * bonus(streak));
+  if (r?.kind !== 'pickup') setStreak(r?.kind === 'target' ? streak + 1 : 0);
   if (r?.kind === 'pickup') { sound('pickup'); big(`+${SOLO.pickupHp} HEALTH`); }
+  else if (r?.kind === 'decoy') { sound('hurt'); big('DECOY!'); missSparks(cx, cy); }
   else if (r) {
-    hits++; burst(cx, cy, r.zone === 'head'); pulse($('hitmark')); sound(r.zone === 'head' ? 'head' : 'hit');
+    hits++; burst(cx, cy, r.zone === 'head'); pulse($('hitmark')); coins(r.zone);
     floats.push({ text: '+' + r.pts, x: cx, y: cy - 40, c: r.zone === 'head' ? '#ffb020' : '#fff', at: now });
-    if (r.zone === 'head') { heads++; big('HEADSHOT!'); freezeUntil = now + 60; } // hit-stop
+    if (r.zone === 'head') { heads++; headshot(); freezeUntil = now + 60; } else sound('hit'); // hit-stop
   } else { big('MISS'); missSparks(cx, cy); }
   if (ammo === 0) reload();
   hud();
@@ -683,27 +716,19 @@ function soloResult() {
   $('btnAgain').classList.remove('hidden'); $('btnAgain').disabled = false; $('btnAgain').textContent = 'PLAY AGAIN';
   $('resTitle').className = 'banner2 lose'; show('result');
 }
-const TUT = [['LOOK AROUND', 'Hold your phone upright and turn around, or drag the screen. Arrows at the edge point to monsters.'],
-  ['AIM', 'Put the + on a target. Hit the centre of a monster for a headshot: more points.'],
-  ['FIRE + RELOAD', 'Tap FIRE (or anywhere, when turning aims). 6 shots, then a 2 s reload; tap AMMO to reload early. Shoot targets before they come close and tag you.']];
-function tutorial(done) {
-  let i = 0;
-  const end = () => { $('tut').classList.add('hidden'); save('soloTut', true); done(); };
-  const draw = () => { [$('tutHead').textContent, $('tutText').textContent] = TUT[i]; $('tutStep').textContent = `${i + 1}/${TUT.length}`; $('tutNext').textContent = i === TUT.length - 1 ? 'START' : 'NEXT'; };
-  $('tutNext').onclick = () => { sound('click'); ++i < TUT.length ? draw() : end(); };
-  $('tutSkip').onclick = end;
-  $('tut').classList.remove('hidden'); draw();
-}
-const sprite = n => Object.assign(new Image(), { src: `art/enemies/${n}.png` });
-const SPRITES = { ghost: [1, 2, 3, 4].map(i => sprite('Ghost' + i)), imp: [1, 2, 3].map(i => sprite('ImpFly' + i)) };
+// Dragons: 512px square, face in the middle. Purple wings drift, fire wings come in to tag you.
+const dragon = n => Object.assign(new Image(), { src: `art/enemies/dragon-${n}.webp` });
+const DRAGONS = { drift: [3, 6, 7].map(dragon), attack: [4, 5, 8, 9, 10, 12, 14, 15].map(dragon) };
 const PAL = { holi: ['#ff4fa3', '#ffb51f', '#3ddc6e', '#3b8cff'], scifi: ['#22e6ff', '#ff2e88', '#b78cff'] };
 function drawSolo(now) {
   const W = innerWidth, H = innerHeight, holi = settings.theme === 'holi', pal = PAL[holi ? 'holi' : 'scifi'];
+  const hudBottom = Math.max($('hudTop').getBoundingClientRect().bottom, $('streak').getBoundingClientRect().bottom); let behind = false;
   for (const t of solo.targets) {
     const p = project(t, view, W); p.y += H / 2;
     t.c ??= t.kind === 'pickup' ? '#3dff8f' : pal[Math.random() * pal.length | 0];
     const close = t.dist === 0, coming = t.approachIn <= 0;
-    if (p.x < -p.r || p.x > W + p.r || p.y < -p.r || p.y > H + p.r) { edgeArrow(p, W, H, close ? '#ff2e88' : t.c, close); continue; }
+    if (p.x < -p.r || p.x > W + p.r || p.y < -p.r || p.y > H + p.r) { if (t.kind !== 'decoy') edgeArrow(p, W, H, close ? '#ff2e88' : t.c, close); continue; }
+    behind ||= p.y - p.r * 1.3 < hudBottom;
     const bob = Math.sin(now / 600 + t.yaw) * p.r * 0.03, y = p.y + bob; // gentle: a big bob reads as jitter
     ctx.lineWidth = Math.max(2, p.r * 0.1);
     if (t.kind === 'pickup') {
@@ -713,20 +738,26 @@ function drawSolo(now) {
       ctx.fillStyle = t.c; ctx.beginPath(); ctx.ellipse(p.x, y, p.r * 0.85, p.r, 0, 0, 7); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, y + p.r); ctx.quadraticCurveTo(p.x + p.r * 0.2, y + p.r * 1.4, p.x, y + p.r * 1.8); ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.fill();
-    } else { // pixel monster: flying imps come in to tag you, ghosts drift
-      const frames = SPRITES[t.approachIn === Infinity ? 'ghost' : 'imp'], img = frames[Math.abs(now / 140 + t.yaw) % frames.length | 0];
+    } else {
+      const kinds = DRAGONS[t.approachIn === Infinity ? 'drift' : 'attack'], img = t.img ??= kinds[Math.random() * kinds.length | 0];
       if (img.complete && img.naturalWidth) {
-        const h = p.r * 2.2, w = h * img.naturalWidth / img.naturalHeight;
-        ctx.imageSmoothingEnabled = false; ctx.drawImage(img, p.x - w / 2, y - h * 0.38, w, h); // sprite has a shadow below: centre the body, not the canvas
+        const h = p.r * 3.6, w = h * (0.95 + 0.05 * Math.sin(now / 130 + t.yaw)); // the wings beat: the picture narrows and widens
+        ctx.drawImage(img, p.x - w / 2, y - h / 2, w, h);
       }
       ctx.strokeStyle = t.c; ctx.lineWidth = 2; ctx.globalAlpha = 0.6; // faint headshot ring
       ctx.beginPath(); ctx.arc(p.x, y, p.r * SOLO.core, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (t.kind === 'decoy') { // big X: do not shoot
+      const a = p.r * 0.7;
+      ctx.beginPath(); ctx.moveTo(p.x - a, y - a); ctx.lineTo(p.x + a, y + a); ctx.moveTo(p.x + a, y - a); ctx.lineTo(p.x - a, y + a);
+      ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = 14; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 7; ctx.stroke();
     }
     if (coming && t.kind === 'target') { // warning ring: amber while coming in, magenta countdown when about to tag
       ctx.strokeStyle = close ? '#ff2e88' : '#ffb020'; ctx.lineWidth = close ? 5 : 3;
       ctx.beginPath(); ctx.arc(p.x, y, p.r * 1.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (close ? 1 - t.closeMs / SOLO.tagMs : 1)); ctx.stroke();
     }
   }
+  $('fight').classList.toggle('seethru', behind); // score panels drop their backing while a monster is behind them
 }
 function edgeArrow(p, W, H, c, urgent) {
   const dx = p.x - W / 2, dy = p.y - H / 2, s = Math.min((W / 2 - 26) / Math.abs(dx || 1), (H / 2 - 90) / Math.abs(dy || 1));
@@ -738,7 +769,7 @@ function edgeArrow(p, W, H, c, urgent) {
 let recorder, recChunks, recAudio, recUrl, recFile, recTimer;
 async function startRec() {
   if (typeof MediaRecorder === 'undefined') return big('NO RECORDER HERE');
-  $('recDare').textContent = DARES[dareIdx];
+  $('recDare').textContent = dare;
   $('recDone').classList.add('hidden'); $('btnStop').classList.remove('hidden');
   show('rec');
   try { recAudio = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { recAudio = null; } // video-only if mic refused
@@ -789,44 +820,56 @@ function showProfile() {
 // ---------- home / wiring ----------
 function goHome() {
   fighting = false; ending = false; clearInterval(timerId); clearTimeout(connectTimer);
-  clearKo(); applyTheme(); $('pause').classList.add('hidden'); solo = null; soloRid++; $('fight').classList.remove('solo'); $('tut').classList.add('hidden');
+  clearKo(); applyTheme(); $('pause').classList.add('hidden'); solo = null; soloRid++; $('fight').classList.remove('solo');
   conn?.close(); peer?.destroy(); conn = peer = null; practice = false; helloSeen = false; friendName = 'Friend';
   history.replaceState(null, '', location.pathname);
   if (recorder?.state === 'recording') recorder.stop();
   stopCamera();
   show('home');
 }
-// First launch shows the safety rules before anything uses the camera.
+// The safety note sits above the play buttons until the first game starts: playing is agreeing, so there is no extra screen.
 function safeFirst(action) {
-  settings.name = cleanName($('name').value); $('name').value = settings.name; saveSettings();
-  if (settings.safe) return action();
-  showSafety(action);
+  settings.name = cleanName($('name').value); $('name').value = settings.name;
+  settings.safe = true; saveSettings(); $('safenote').classList.add('hidden');
+  action();
 }
-// Safety rules: on first launch, before any camera use, and from Settings. `then` runs after I AGREE.
 let safetyBack = 'home';
-function showSafety(then = () => show(safetyBack)) {
-  if (screen !== 'safety') safetyBack = screen;
-  $('btnSafe').onclick = () => { settings.safe = true; saveSettings(); then(); };
-  show('safety');
-}
+$('btnRules').onclick = $('btnNoteRules').onclick = () => { safetyBack = screen; show('safety'); };
 $('btnSafeBack').onclick = () => show(safetyBack);
-const BACK = { mode: 'home', duel: 'mode', settings: 'home' };
-document.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => show(BACK[screen] ?? 'home'); });
-$('btnPlay').onclick = () => show('mode');
+document.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => show('home'); });
 $('btnDuel').onclick = () => show('duel');
 $('btnSolo').onclick = () => safeFirst(startSolo);
 $('btnSettings').onclick = () => show('settings');
-$('btnRules').onclick = () => showSafety();
 function homeStats() {
   const best = load('solo', {}).bestWave ?? 0;
   $('homeStreak').textContent = profile.dayStreak ?? 0; $('homeWins').textContent = profile.wins ?? 0;
-  $('homeBest').textContent = best; $('soloBest').textContent = 'Best wave ' + best;
+  $('homeCoins').textContent = profile.coins ?? 0;
+  showGun();
+  $('homeBest').textContent = best;
 }
-$('btnCreate').onclick = () => safeFirst(async () => { if (await startCamera()) host(); });
+// Gun picker: the arrows browse; a gun you own is in use as soon as you see it, a locked one can be bought.
+let shown = 0;
+function showGun() {
+  const g = GUNS[shown], mine = owns(profile, g), short = g.price - (profile.coins ?? 0);
+  $('homeGun').src = `art/gun-${g.id}.webp`;
+  $('weapon').classList.toggle('locked', !mine); $('weapon').style.setProperty('--beam', g.c);
+  $('gunName').textContent = g.name; $('gunPrice').textContent = mine ? 'OWNED' : `🔒 ${g.price} COINS`;
+  $('gunPower').textContent = g.body; $('gunMag').textContent = g.mag; $('gunRate').textContent = (1000 / g.fireGapMs).toFixed(1); $('gunReload').textContent = g.reloadMs / 1000 + ' s';
+  $('btnGun').classList.toggle('hidden', mine); $('btnGun').disabled = short > 0;
+  $('btnGun').textContent = short > 0 ? `${short} MORE COINS TO UNLOCK` : 'UNLOCK ' + g.name;
+}
+function useGun() { gun = gunOf(profile); save('profile', profile); applyTheme(); homeStats(); }
+function browse(d) {
+  shown = (shown + d + GUNS.length) % GUNS.length; sound('click');
+  if (owns(profile, GUNS[shown])) { profile.gun = GUNS[shown].id; useGun(); } else showGun();
+}
+$('gunPrev').onclick = () => browse(-1); $('gunNext').onclick = () => browse(1);
+$('btnGun').onclick = () => { buyGun(profile, GUNS[shown]); useGun(); sound('confirm'); };
+$('btnCreate').onclick = () => safeFirst(async () => { if (await startCamera()) { await loadRelay(); host(); } });
 $('btnJoin').onclick = () => {
   const room = $('joinCode').value.trim().toUpperCase();
   if (!ROOM_RE.test(room)) return big('ENTER THE 6-LETTER CODE');
-  safeFirst(async () => { if (await startCamera()) join(room); });
+  safeFirst(async () => { if (await startCamera()) { await loadRelay(); join(room); } });
 };
 $('btnPractice').onclick = () => safeFirst(async () => { if (await startCamera()) { practice = true; isHost = false; friendName = 'Practice'; goLock(); } });
 $('btnProfile').onclick = showProfile;
@@ -835,7 +878,15 @@ $('btnPfBack').onclick = () => show('home');
 $('tabProfile').onclick = showProfile;
 $('tabSettings').onclick = () => show('settings');
 const link = () => `${location.origin}${location.pathname}?room=${$('roomCode').textContent}`;
-$('btnCopy').onclick = () => navigator.clipboard?.writeText(link()).then(() => big('COPIED'), () => big('COPY FAILED'));
+// In-app browsers often lack the clipboard API: fall back to copying from a text box.
+const copy = text => (navigator.clipboard?.writeText(text) ?? Promise.reject()).catch(() => {
+  const box = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+  box.style.webkitUserSelect = 'text'; document.body.append(box); box.select();
+  const ok = document.execCommand('copy'); box.remove();
+  if (!ok) throw new Error('copy');
+}).then(() => big('COPIED'), () => big('COPY FAILED'));
+$('btnCopy').onclick = () => copy(link());
+$('btnCopyHere').onclick = () => copy(location.href);
 $('btnWa').onclick = () => navigator.share
   ? navigator.share({ text: 'Laser tag me on GlowTag!', url: link() }).catch(() => {})
   : open('https://wa.me/?text=' + encodeURIComponent('Laser tag me on GlowTag: ' + link()), '_blank', 'noopener');
@@ -843,27 +894,31 @@ $('btnQr').onclick = () => {
   const q = qrcode(0, 'M'); q.addData(link()); q.make();
   $('qr').src = q.createDataURL(6, 2); $('qr').classList.toggle('hidden');
 };
-// Tap anywhere on the fight screen to shoot; the ammo button reloads.
-// Solo: drag anywhere to look, FIRE shoots (a second finger can fire while one drags).
+// Tap anywhere on the fight screen except its buttons to shoot.
+// Solo: dragging looks around. Without motion aiming a shot waits for the finger to lift, so a drag does not fire.
 $('fight').addEventListener('pointerdown', e => {
-  if (e.target.closest('#tut, #btnPause')) return;
+  if (e.target.closest('#btnPause')) return;
   e.preventDefault();
   if (e.target.closest('#ammo')) return reload();
-  if (solo && !e.target.closest('#fire')) {
-    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    if (gyro) shoot(); // with motion aiming, a tap anywhere fires; without it, a tap starts a drag-to-look
-    return;
+  if (solo && !drag) {
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0 };
+    if (!gyro) return;
   }
-  shoot();
+  shoot(); // a second finger fires while the first one drags
 });
 $('fight').addEventListener('pointermove', e => {
   if (drag?.id !== e.pointerId) return;
   const k = SOLO.fov / innerWidth; // one screen width = one field of view
   look.yaw -= (e.clientX - drag.x) * k; look.pitch = Math.max(-60, Math.min(60, look.pitch + (e.clientY - drag.y) * k));
+  drag.moved += Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
   drag.x = e.clientX; drag.y = e.clientY;
 });
-addEventListener('pointerup', e => { if (drag?.id === e.pointerId) drag = null; });
-addEventListener('pointercancel', () => { drag = null; });
+addEventListener('pointerup', e => {
+  if (drag?.id !== e.pointerId) return;
+  const tap = !gyro && drag.moved < 10; drag = null;
+  if (tap && solo && screen === 'fight') shoot();
+});
+addEventListener('pointercancel', e => { if (drag?.id === e.pointerId) drag = null; });
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { if (solo) pauseSolo(); else if (fighting && !practice) big('KEEP THE SCREEN ON'); return; }
   rejoinServer();
@@ -877,8 +932,7 @@ function applyTheme(theme = settings.theme) {
   const holi = theme === 'holi';
   document.body.classList.toggle('theme-holi', holi); document.body.classList.toggle('theme-scifi', !holi);
   document.body.classList.toggle('noflash', settings.noflash);
-  $('gunImg').src = $('homeGun').src = `art/gun-${holi ? 'pistol' : 'laser'}.png`;
-  $('gunName').textContent = holi ? 'BLOOM-6' : 'PULSE-6';
+  $('gunImg').src = `art/gun-${gun.id}.webp`; $('gun').style.setProperty('--reload', gun.reloadMs + 'ms');
 }
 document.querySelectorAll('input[name=theme]').forEach(r => {
   r.checked = r.value === settings.theme;
@@ -892,11 +946,20 @@ $('optNoFlash').checked = settings.noflash; $('optNoFlash').onchange = e => { se
 $('optLang').value = settings.lang; $('optLang').onchange = e => { settings.lang = e.target.value; saveSettings(); }; // strings arrive in phase 4
 applyTheme();
 
-$('ver').textContent = $('ver2').textContent = VERSION;
-DARES.forEach((d, i) => $('dareSel').add(new Option(d, i)));
-$('dareSel').add(new Option('Surprise me', ''), 0);
-$('dareSel').value = '';
-if (/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent)) $('inapp').classList.remove('hidden');
+$('ver').textContent = VERSION;
+for (const [tier, list] of Object.entries(DARES)) {
+  const g = Object.assign(document.createElement('optgroup'), { label: tier.toUpperCase() });
+  g.append(...list.map(d => new Option(d))); $('dareSel').append(g);
+}
+$('dareSel').onchange = e => $('dareOwn').classList.toggle('hidden', e.target.value !== 'custom');
+if (/Instagram|FBAN|FBAV|Snapchat|Line\/|LinkedInApp|WhatsApp|; wv\)/i.test(navigator.userAgent)) {
+  $('inapp').classList.remove('hidden');
+  if (/Android/i.test(navigator.userAgent)) { // iPhone has no such link: COPY LINK is the way out there
+    $('btnChrome').href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;end`;
+    $('btnChrome').classList.remove('hidden');
+  }
+}
+$('safenote').classList.toggle('hidden', settings.safe);
 const roomParam = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
 if (ROOM_RE.test(roomParam)) $('joinCode').value = roomParam; // camera needs a tap, so the player still taps JOIN
 requestAnimationFrame(loop);
@@ -907,4 +970,3 @@ if (QS.has('test')) {
   if (QS.get('peer')) Object.assign(PEER_OPTS, { host: 'localhost', port: +QS.get('peer'), path: '/', secure: false, config: { iceServers: [] } });
 }
 show(ROOM_RE.test(roomParam) ? 'duel' : 'home');
-if (!settings.safe) showSafety();

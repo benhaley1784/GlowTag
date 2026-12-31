@@ -1,6 +1,6 @@
 // Run: node rules.test.js
 import assert from 'node:assert/strict';
-import { hitZone, colorMatch, rgbToHsv, outcome, segDist } from './rules.js';
+import { hitZone, colorMatch, rgbToHsv, outcome, segDist, trackHint } from './rules.js';
 
 // A standing person facing camera, ~100 px shoulders.
 const lm = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 1 }));
@@ -13,6 +13,10 @@ assert.equal(hitZone(lm, { x: 200, y: 105 }), 'head');
 assert.equal(hitZone(lm, { x: 200, y: 230 }), 'body');
 assert.equal(hitZone(lm, { x: 170, y: 450 }), 'body');
 assert.equal(hitZone(lm, { x: 400, y: 230 }), null);
+// turned sideways: shoulders and ears close together, the head zone stays usable
+const side = lm.map(p => ({ ...p })); side[7].x = side[8].x = 200; side[11].x = 195; side[12].x = 205;
+assert.equal(hitZone(side, { x: 220, y: 100 }), 'head');
+assert.equal(trackHint(0.1, true), 'Too dark: face a light'); assert.match(trackHint(0.5, true), /Step back/); assert.match(trackHint(0.95, false), /Too bright/); assert.match(trackHint(0.5, false), /Point/);
 lm[25].v = 0.1; // hidden knee: thigh no longer counts
 assert.equal(hitZone(lm, { x: 170, y: 380 }), null);
 
@@ -43,7 +47,7 @@ assert.deepEqual(cleanSig({ torso: { h: 10, s: 0.5, v: 0.5, x: 1 }, legs: 'x' })
 assert.deepEqual(validMsg({ t: 'locked', sig: 'junk' }), { t: 'locked', sig: null });
 
 // Messages from the other phone
-import { validMsg, shotGuard, recordMatch, titles, cleanName } from './rules.js';
+import { validMsg, shotGuard, recordMatch, titles, cleanName, RULES, GUNS, earn, owns, gunOf, buyGun, migrateNova } from './rules.js';
 assert.equal(validMsg(null), null);
 assert.equal(validMsg([1]), null);
 assert.equal(validMsg({ t: 'eval' }), null);
@@ -51,8 +55,10 @@ assert.equal(validMsg({ t: 'shot', zone: 'legs' }), null);
 assert.deepEqual(validMsg({ t: 'shot', zone: 'head', at: 500, dmg: 999 }), { t: 'shot', zone: 'head', at: 500 });
 assert.equal(validMsg({ t: 'shot', zone: 'head' }), null); // no time
 assert.equal(validMsg({ t: 'hp', hp: 101 }), null);
-assert.equal(validMsg({ t: 'start', dare: 99, bo: 1, next: false }), null);
-assert.equal(validMsg({ t: 'start', dare: 2, bo: 5, next: false }), null);
+assert.equal(validMsg({ t: 'start', dare: '<>', bo: 1, next: false }), null);
+assert.equal(validMsg({ t: 'start', dare: 'Sing', bo: 5, next: false }), null);
+assert.equal(validMsg({ t: 'start', dare: 'x'.repeat(99), bo: 1, next: false }).dare.length, 60);
+assert.equal(validMsg({ t: 'dare', dare: 5 }), null); assert.deepEqual(validMsg({ t: 'dare', dare: ' <b>Sing ' }), { t: 'dare', dare: 'bSing' });
 assert.equal(validMsg({ t: 'over', hostHp: -5, guestHp: 10 }), null);
 assert.equal(validMsg({ t: 'over', hostHp: 1.5, guestHp: 10 }), null);
 assert.equal(validMsg({ t: 'hello', v: '0.2', name: '<img src=x onerror=alert(1)>' }).name, 'img src=x onerro'); // brackets stripped, cut to 16
@@ -64,7 +70,8 @@ assert.equal(validMsg({ t: 'hello', v: '0.2', name: 42 }).name, 'Friend');
 let g = shotGuard();
 assert.ok(g.shot(0, 0));
 assert.ok(!g.shot(50, 2000)); // faster than allowed, however it arrives
-let t = 0; g = shotGuard();
+const six = { ...GUNS[0], mag: 6 }; // fixed size, so changing the real magazine does not break this check
+let t = 0; g = shotGuard(six);
 for (let i = 0; i < 6; i++) assert.ok(g.shot(t += 350, 3000)); // the bug in the screenshot: 6 legit shots arriving together all count
 assert.ok(!g.shot(t += 350, 3000)); // 7th shot without reload
 g.reload(t, 3000); assert.ok(!g.shot(t + 400, 3000)); // still reloading
@@ -84,4 +91,20 @@ assert.equal(p.winStreak, 0); assert.equal(p.dayStreak, 1); assert.equal(p.losse
 assert.deepEqual(titles(p), ['Sharpshooter']);
 for (let i = 0; i < 25; i++) recordMatch(p, { friend: 'x', result: 'draw', dare: '', headshots: 0 });
 assert.equal(p.history.length, 20);
+
+// Coins and guns
+const c = {}, [pulse, nova, viper] = GUNS; assert.equal(gunOf(c), pulse, 'everyone starts with the free gun');
+buyGun(c, nova); assert.deepEqual(c, {}, 'no coins: stays locked');
+earn(c, 'body'); earn(c, 'head'); assert.equal(c.coins, 4);
+c.coins = nova.price - 1; buyGun(c, nova); assert.ok(!owns(c, nova)); assert.equal(c.coins, nova.price - 1);
+c.coins = nova.price + 5; buyGun(c, nova); assert.equal(gunOf(c), nova); assert.equal(c.coins, 5);
+c.coins = 1000; buyGun(c, nova); assert.equal(c.coins, 1000, 'paid once');
+c.gun = 'viper'; assert.equal(gunOf(c), pulse, 'a gun you do not own cannot be used'); buyGun(c, viper); assert.deepEqual(c.guns, ['nova', 'viper']);
+for (const [old, now] of [[{ nova: true }, { guns: ['nova'], gun: 'nova' }], [{ nova: false }, { guns: ['nova'] }], [{}, {}]]) { migrateNova(old); assert.deepEqual(old, now); }
+// Balance: a dearer gun wins at least as fast on body shots (reload included), and nothing beats two headshots
+const winMs = (g, dmg) => { const n = Math.ceil(RULES.hp / dmg); return (n - 1) * g.fireGapMs + Math.floor((n - 1) / g.mag) * g.reloadMs; };
+GUNS.forEach((g, i) => { if (i) { assert.ok(g.price > GUNS[i - 1].price); assert.ok(winMs(g, g.body) <= winMs(GUNS[i - 1], GUNS[i - 1].body), g.id); } assert.ok(g.head > g.body && g.head * 2 < RULES.hp || winMs(g, g.head) >= winMs(pulse, pulse.head), g.id + ': no faster than the starter with a 2-headshot win'); });
+// The other phone's gun: unknown ids become the starter; the guard uses that gun's own limits
+assert.equal(validMsg({ t: 'hello', v: '1', gun: 'nuke' }).gun, 'pulse'); assert.equal(validMsg({ t: 'hello', v: '1', gun: 'titan' }).gun, 'titan');
+g = shotGuard(GUNS.find(x => x.id === 'phantom')); assert.ok(g.shot(0, 0)); assert.ok(g.shot(240, 240)); g = shotGuard(); g.shot(0, 0); assert.ok(!g.shot(240, 240));
 console.log('rules ok');

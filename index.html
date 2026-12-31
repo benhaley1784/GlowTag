@@ -16,44 +16,47 @@
 <video id="cam" playsinline muted></video>
 <canvas id="overlay"></canvas>
 <div id="flash"></div>
+<div id="headflash"></div>
 <div id="bigtext"></div>
 
 <!-- ============ MENUS ============ -->
 <section id="home" class="screen menu">
   <button id="btnSettings" class="icon corner-r" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/></svg></button>
-  <p id="inapp" class="banner hidden">Camera may not work here. Tap ⋮ and choose <b>Open in browser</b>.</p>
-  <h1 class="logo">GLOW<span>TAG</span></h1>
-  <div class="weapon">
-    <img id="homeGun" src="art/gun-laser.png" alt="">
-    <p class="tag"><b id="gunName">PULSE-6</b><small>6 rounds · 2 s reload</small></p>
+  <h1 class="logo">GLOWTAG</h1>
+  <div id="notices"><!-- show() moves this to whichever of home and duel is open -->
+    <div id="inapp" class="banner hidden">Camera may not work inside this app. Open GlowTag in Chrome or Safari.
+      <div class="row3"><a id="btnChrome" class="btn cta sm hidden">OPEN IN CHROME</a><button id="btnCopyHere" class="btn info sm">COPY LINK</button></div></div>
+    <p id="safenote" class="hidden"><b>Flashing lights may trigger seizures.</b> Play in an open, well-lit space, away from roads and stairs. Never run. By playing you agree to the <button id="btnNoteRules">safety rules</button>.</p>
+  </div>
+  <div id="weapon" class="weapon">
+    <button id="gunPrev" class="arrow" aria-label="Previous gun"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3 7 12l9 9" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>
+    <img id="homeGun" src="art/gun-pulse.webp" alt="">
+    <button id="gunNext" class="arrow" aria-label="Next gun"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3 9 9-9 9" fill="none" stroke="currentColor" stroke-width="3"/></svg></button>
+  </div>
+  <p class="tag" aria-live="polite"><b id="gunName"></b><small id="gunPrice"></small></p>
+  <div class="specs">
+    <span><small>POWER</small><b id="gunPower"></b></span>
+    <span><small>BULLETS</small><b id="gunMag"></b></span>
+    <span><small>SHOTS / S</small><b id="gunRate"></b></span>
+    <span><small>RELOAD</small><b id="gunReload"></b></span>
   </div>
   <button id="btnProfile" class="strip panel" aria-label="Open profile">
     <span><small>STREAK</small><b id="homeStreak">0</b></span>
     <span><small>BEST WAVE</small><b id="homeBest">0</b></span>
     <span><small>WINS</small><b id="homeWins">0</b></span>
+    <span><small>COINS</small><b id="homeCoins">0</b></span>
   </button>
+  <button id="btnGun" class="btn info sm"></button>
   <div class="dock">
-    <button id="btnPlay" class="btn cta big">PLAY</button>
-    <small>no login · no money · nothing is uploaded · v<span id="ver"></span></small>
+    <button id="btnSolo" class="btn cta big">PLAY SOLO</button>
+    <button id="btnDuel" class="btn purple big">DUEL A FRIEND</button>
+    <small>no login · no money · nothing is uploaded</small>
   </div>
   <nav class="tabs" aria-label="Main">
     <button class="tab on" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="currentColor"/></svg><small>Home</small></button>
     <button id="tabProfile" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.5" fill="currentColor"/><path d="M3 22c0-5 4-8 9-8s9 3 9 8z" fill="currentColor"/></svg><small>Profile</small></button>
     <button id="tabSettings" class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><small>Settings</small></button>
   </nav>
-</section>
-
-<section id="mode" class="screen menu">
-  <button class="icon back" data-back aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></button>
-  <h2 class="title">CHOOSE MODE</h2>
-  <button id="btnSolo" class="card c-blue">
-    <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4.5" fill="currentColor"/><path d="M3 22c0-5 4-8 9-8s9 3 9 8z" fill="currentColor"/></svg></span><b>SOLO CHALLENGE</b><span>Clear waves of targets around you. No friend needed.</span>
-    <em id="soloBest">Best wave 0</em>
-  </button>
-  <button id="btnDuel" class="card c-purple">
-    <span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3.5" fill="currentColor"/><circle cx="16.5" cy="9" r="3" fill="currentColor"/><path d="M1 20c0-4 3-7 7-7s7 3 7 7zM14 20c.3-2.6-.6-4.6-2-6 4-1.5 11 0 11 6z" fill="currentColor"/></svg></span><b>DUEL</b><span>Tag a friend through your cameras. Loser does the dare.</span>
-    <em>With a friend</em>
-  </button>
 </section>
 
 <section id="duel" class="screen menu">
@@ -88,7 +91,7 @@
   </div>
   <button id="btnRules" class="btn info">SAFETY RULES</button>
   <p class="note panel">Nothing from your camera leaves your phone.</p>
-  <small>GlowTag v<span id="ver2"></span></small>
+  <small>GlowTag v<span id="ver"></span></small>
 </section>
 
 <section id="safety" class="screen menu">
@@ -102,10 +105,7 @@
       <li>Flashing lights may trigger seizures. Stop if you feel unwell.</li>
     </ol>
   </div>
-  <div class="dock row2">
-    <button id="btnSafeBack" class="btn ghost">BACK</button>
-    <button id="btnSafe" class="btn cta">I AGREE</button>
-  </div>
+  <div class="dock"><button id="btnSafeBack" class="btn cta big">GOT IT</button></div>
 </section>
 
 <section id="lobby" class="screen menu">
@@ -117,20 +117,21 @@
   <div class="pcard panel friend"><small>FRIEND</small><b id="lbFriend">WAITING...</b><em id="lobbyStatus">Friend ... waiting</em></div>
   <div class="panel list hostonly">
     <label class="opt">Mode <select id="modeSel"><option value="1">Duel</option><option value="3">Best of 3</option></select></label>
-    <label class="opt">Dare <select id="dareSel"></select></label>
+    <label class="opt">Dare <select id="dareSel"><option value="light">Light: surprise me</option><option value="spicy">Spicy: surprise me</option><option value="custom">Custom: write your own</option></select></label>
+    <input id="dareOwn" class="hidden" maxlength="60" placeholder="Keep it safe and kind" aria-label="Your own dare" autocomplete="off">
     <div class="opt">Theme <span class="seg">
       <label><input type="radio" name="matchTheme" value="scifi" checked><b>NEON</b></label>
       <label><input type="radio" name="matchTheme" value="holi"><b>HOLI</b></label></span></div>
   </div>
-  <p class="hint2 guestonly">The host picks the dare and theme.</p>
+  <p class="hint2 guestonly">The host picks the dare and theme. The loser can swap the dare once.</p>
 </section>
 
 <section id="lock" class="screen hud">
   <div class="top howto panel">
     <b class="readyt">CAMERA READY!</b><b>HOW TO PLAY</b>
     <span>1. Point the camera at your friend. The game locks on by itself.</span>
-    <span>2. Put the <b>+</b> on your friend. It turns <b class="red">red</b>: tap <b>FIRE</b> or the screen.</span>
-    <span>3. Head = 40 damage, body = 15. Out of bullets? Tap <b>AMMO</b>.</span>
+    <span>2. Put the <b>+</b> on your friend. It turns <b class="red">red</b>: tap anywhere to <b>FIRE</b>.</span>
+    <span>3. The head does the most damage. Your gun reloads when empty, or tap <b>RELOAD</b>.</span>
     <span>4. Dodge by moving and hiding. Never run!</span>
   </div>
   <div class="frame" aria-hidden="true"></div>
@@ -141,23 +142,18 @@
 </section>
 
 <section id="fight" class="screen hud">
-  <div class="top">
+  <div id="hudTop" class="top">
     <div class="bar me"><span>YOU</span><i><b id="myBar"></b></i><em id="myHp">100</em></div>
     <em id="timerBox"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8.5" fill="#ffc21a"/><path d="M12 8v5l3 2" stroke="#3a1d00" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M9 2h6" stroke="#ffc21a" stroke-width="2.4"/></svg><span id="timer">1:30</span></em>
     <button id="btnPause" class="pausebtn" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="currentColor"/></svg></button>
     <div class="bar them"><span id="frName">FRIEND</span><i><b id="frBar"></b></i><em id="frHp">100</em></div>
   </div>
-  <div id="crosshair"><i></i></div>
+  <div id="crosshair"><svg viewBox="0 0 56 56" aria-hidden="true"><path d="M28 3v17M28 36v17M3 28h17M36 28h17"/><path d="M28 3v17M28 36v17M3 28h17M36 28h17"/></svg></div>
   <div id="hitmark"></div>
   <p id="hint">Point the camera at your friend</p>
-  <div id="gun"><img id="gunImg" src="art/gun-neon.png" alt=""><span id="muzzle"></span></div>
-  <button id="ammo">6/6<small>AMMO</small></button>
-  <button id="fire" aria-label="Fire"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5" stroke="currentColor" stroke-width="2.2"/></svg></button>
+  <div id="gun"><img id="gunImg" src="art/gun-pulse.webp" alt=""><span id="muzzle"></span></div>
+  <button id="ammo"><b></b><small>RELOAD</small></button>
   <p id="streak" class="hidden"><small>STREAK</small><b id="streakN">x2</b></p>
-  <div id="tut" class="panel hidden">
-    <small id="tutStep"></small><h3 id="tutHead"></h3><p id="tutText"></p>
-    <div class="dock row2"><button id="tutSkip" class="btn ghost">SKIP</button><button id="tutNext" class="btn go">NEXT</button></div>
-  </div>
 </section>
 <div id="pause" class="hidden"><div class="panel modal">
   <h2 class="title">GAME PAUSED</h2>
@@ -178,6 +174,7 @@
     <small>DARE FOR THE LOSER</small>
     <h3 id="resDare"></h3>
     <button id="btnFilm" class="btn info">FILM THE DARE</button>
+    <button id="btnSwap" class="btn ghost">SWAP DARE (1 LEFT)</button>
   </div>
   <div class="dock row2"><button id="btnHome" class="btn ghost">HOME</button><button id="btnAgain" class="btn cta">REMATCH</button></div>
 </section>

@@ -1,6 +1,6 @@
 // Run: node solo.test.js
 import assert from 'node:assert/strict';
-import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, waveSize, wrap, viewFromOrientation } from './solo.js';
+import { SOLO, newRun, makeWave, step, project, aimAt, fire, waveCleared, waveSize, wrap, bonus, viewFromOrientation } from './solo.js';
 
 const rand = () => 0.5;
 assert.equal(wrap(190), -170); assert.equal(wrap(-190), 170); assert.equal(wrap(360), 0);
@@ -22,6 +22,7 @@ assert.equal(fire(run, { yaw: 0, pitch: 80 }, W), null, 'miss');
 assert.equal(run.score, 0); assert.equal(run.targets.length, 3);
 const hit = fire(run, on, W);
 assert.equal(hit.zone, 'head'); assert.equal(run.score, SOLO.pts.head); assert.equal(run.targets.length, 2);
+const strong = newRun(); strong.wave = 2; strong.targets = makeWave(1, rand); assert.equal(fire(strong, on, W, 34 / 15).pts, 1133, 'a stronger gun scores more');
 assert.equal(run.shots, 2); assert.equal(run.hits, 1);
 
 // tagging: an approacher closes in, hovers tagMs, then drains health and backs off
@@ -37,6 +38,8 @@ fire(run, { yaw: 100, pitch: 0 }, W); assert.equal(run.hp, 100);
 assert.equal(waveCleared(run), false);
 run.targets = run.targets.filter(t => t.kind !== 'target'); assert.equal(waveCleared(run), true);
 // wave 1 in front of the player, later waves around; new waves centre on where the player looks
+assert.ok(makeWave(3, Math.random, 0, -35).every(t => Math.abs(t.pitch + 35) <= SOLO.spawnPitch), 'waves appear where a tilted phone points');
+assert.ok(makeWave(3, Math.random, 0, -90).every(t => t.pitch >= -45 - SOLO.spawnPitch), 'and stay reachable');
 const w1 = makeWave(1, rand, 50); assert.equal(w1[0].yaw, 50); assert.ok(w1.every(t => Math.abs(wrap(t.yaw - 50)) <= SOLO.arc / 2));
 assert.ok(makeWave(6, rand).some(t => Math.abs(t.yaw) > 90), 'later waves surround you');
 // aim assist: just outside the drawn radius still hits; the aimed-at target slows
@@ -49,4 +52,10 @@ let v = viewFromOrientation(0, 90, 0); assert.ok(near(v.yaw, 0) && near(v.pitch,
 v = viewFromOrientation(30, 90, 0); assert.ok(near(v.yaw, -30), 'turn left = alpha up = yaw down');
 v = viewFromOrientation(0, 120, 0); assert.ok(near(v.pitch, 30), 'tilt back = look up');
 v = viewFromOrientation(0, 89.9, 0); const v2 = viewFromOrientation(0, 90.1, 0); assert.ok(Math.abs(wrap(v.yaw - v2.yaw)) < 1, 'no jump at upright');
+// decoys: none early, capped later, worth nothing, and never needed to clear a wave
+const decoys = w => makeWave(w, rand).filter(t => t.kind === 'decoy').length;
+assert.deepEqual([1, 2, 3, 6, 99].map(decoys), [0, 0, 1, 2, SOLO.maxDecoys]);
+const d = newRun(); d.wave = 3; d.targets = makeWave(3, rand).filter(t => t.kind === 'decoy'); assert.ok(waveCleared(d));
+const dt = d.targets[0]; assert.deepEqual(fire(d, { yaw: dt.yaw, pitch: dt.pitch }, W), { zone: 'body', kind: 'decoy', pts: 0 }); assert.equal(d.hits, 0); assert.equal(d.score, 0);
+assert.deepEqual([0, 4, 5, 10, 99].map(bonus), [1, 1, 2, 3, SOLO.maxBonus]);
 console.log('solo ok');

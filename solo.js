@@ -16,32 +16,40 @@ export const SOLO = {
   core: 0.38,                  // inner share of the radius that counts as a headshot
   assist: 1.3,                 // aim assist: a hit counts out to this many radii (phones wobble)
   aimSlow: 0.25,               // the target under your crosshair moves at this share of its speed
-  spawnPitch: 16,              // targets spawn within ± this many degrees of the horizon
+  spawnPitch: 16,              // targets spawn within ± this many degrees of where the player looks
   pts: { body: 100, head: 250 },
   pickupEvery: 3, pickupHp: 25,
+  decoyEvery: 3, maxDecoys: 4, // one more decoy (marked X) every this many waves: shooting it ends your streak
+  streakStep: 5, maxBonus: 4,  // points x2 after this many hits in a row, x3 after twice as many...
   waveBannerMs: 1500,
 };
 
 export const wrap = a => ((a % 360) + 540) % 360 - 180;
 export const waveSize = w => Math.min(SOLO.maxTargets, SOLO.wave1 + (w - 1) * SOLO.perWave);
+export const bonus = streak => Math.min(SOLO.maxBonus, 1 + Math.floor(streak / SOLO.streakStep));
 const between = ([lo, hi], rand) => lo + rand() * (hi - lo);
 
 export const newRun = () => ({ wave: 0, hp: SOLO.hp, score: 0, shots: 0, hits: 0, heads: 0, targets: [] });
 
-// center: the yaw the player faces now, so a new wave starts in view.
-export function makeWave(w, rand = Math.random, center = 0) {
+// center, tilt: the yaw and pitch the player faces now, so a new wave starts in view and not up behind the score panels
+// when the phone is held tilted down. Tilt is capped so every target stays reachable.
+export function makeWave(w, rand = Math.random, center = 0, tilt = 0) {
+  tilt = Math.max(-45, Math.min(45, tilt));
   const n = waveSize(w), comers = Math.round(n * Math.min(SOLO.approachShareMax, SOLO.approachShare + (w - 1) * 0.05));
   const speed = SOLO.drift + (w - 1) * SOLO.driftPerWave, arc = Math.min(360, SOLO.arc + (w - 1) * SOLO.arcPerWave);
   const ts = Array.from({ length: n }, (_, i) => ({
     kind: 'target',
     yaw: wrap(center + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * arc / n), // first one straight ahead, the rest fan out to both sides
-    pitch: (rand() * 2 - 1) * SOLO.spawnPitch,
+    pitch: tilt + (rand() * 2 - 1) * SOLO.spawnPitch,
     vyaw: (rand() < 0.5 ? -1 : 1) * speed * (0.6 + rand() * 0.8),
     dist: 1, closeMs: 0,
     approachIn: i < comers ? between(SOLO.approachDelay, rand) : Infinity,
     speed: SOLO.approach + (w - 1) * SOLO.approachPerWave,
   }));
-  if (w % SOLO.pickupEvery === 0) ts.push({ kind: 'pickup', yaw: wrap(180 + rand() * 60 - 30), pitch: 0, vyaw: 4, dist: 1, closeMs: 0, approachIn: Infinity, speed: 0 });
+  if (w % SOLO.pickupEvery === 0) ts.push({ kind: 'pickup', yaw: wrap(180 + rand() * 60 - 30), pitch: tilt, vyaw: 4, dist: 1, closeMs: 0, approachIn: Infinity, speed: 0 });
+  // Last in the list, so a real target at the same distance wins the aim.
+  for (let i = Math.min(SOLO.maxDecoys, Math.floor(w / SOLO.decoyEvery)); i > 0; i--)
+    ts.push({ kind: 'decoy', yaw: wrap(center + (rand() - 0.5) * arc), pitch: tilt + (rand() * 2 - 1) * SOLO.spawnPitch, vyaw: speed, dist: 1, closeMs: 0, approachIn: Infinity, speed: 0 });
   return ts;
 }
 
@@ -79,14 +87,15 @@ export function aimAt(run, view, W) {
   return best;
 }
 
-// One shot from the centre. Returns { zone, kind, pts } on a hit, null on a miss.
-export function fire(run, view, W) {
+// One shot from the centre. power: points multiplier (gun and streak). Returns { zone, kind, pts } on a hit, null on a miss.
+export function fire(run, view, W, power = 1) {
   run.shots++;
   const hit = aimAt(run, view, W);
   if (!hit) return null;
   run.targets.splice(run.targets.indexOf(hit.t), 1);
   if (hit.t.kind === 'pickup') { run.hp = Math.min(SOLO.hp, run.hp + SOLO.pickupHp); return { zone: 'body', kind: 'pickup', pts: 0 }; }
-  const pts = SOLO.pts[hit.zone] * run.wave;
+  if (hit.t.kind === 'decoy') return { zone: 'body', kind: 'decoy', pts: 0 };
+  const pts = Math.round(SOLO.pts[hit.zone] * run.wave * power);
   run.hits++; run.heads += hit.zone === 'head'; run.score += pts;
   return { zone: hit.zone, kind: 'target', pts };
 }

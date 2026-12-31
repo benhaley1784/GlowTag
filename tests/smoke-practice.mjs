@@ -7,7 +7,7 @@ const srv = http.createServer((q, r) => { const f = path.join(root, new URL(q.ur
 const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const p = await (await b.newContext({ viewport: { width: 400, height: 720 }, permissions: ['camera'] })).newPage();
 await p.goto(`http://localhost:${srv.address().port}/`);
-await p.click('#btnSafe'); await p.click('#btnPlay'); await p.click('#btnDuel'); await p.click('#btnPractice');
+await p.click('#btnDuel'); await p.click('#btnPractice');
 await p.waitForFunction(() => document.querySelector('.screen.on')?.id === 'lock', null, { timeout: 60000 });
 await p.waitForFunction(() => document.querySelector('.screen.on')?.id === 'fight', null, { timeout: 20000 }); // gives up locking after 10 s, then starts
 console.log('practice ok'); await b.close(); srv.close();

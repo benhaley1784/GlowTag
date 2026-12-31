@@ -96,7 +96,7 @@ body { --font: var(--body); --btn-bg: rgba(34, 230, 255, .08); --btn-border: 2px
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }
 /* Hide flashes: no screen or muzzle flashes; hits dim instead (phase 3 extends this) */
-.noflash #muzzle { display: none; }
+.noflash #muzzle { visibility: hidden; } /* not display: none, the beam starts at its position */
 .noflash #flash { box-shadow: inset 0 0 90px 40px rgba(0, 0, 0, .75); } /* dims instead of a red flash */
 
 /* ==================== 4. BASE + MATCH SCREENS ==================== */
@@ -155,9 +155,11 @@ small { opacity: .75; }
 .bar em { font-style: normal; font-weight: 700; min-width: 36px; }
 
 #crosshair { position: fixed; left: 50%; top: 50%; width: 56px; height: 56px; transform: translate(-50%, -50%); pointer-events: none; z-index: 3; transition: transform .1s; }
-#crosshair i { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--a); }
+#crosshair svg { display: block; width: 100%; fill: none; stroke: #000; stroke-width: 8; stroke-linecap: round; }
+#crosshair path + path { stroke: #fff; stroke-width: 4; }
 #crosshair.on { transform: translate(-50%, -50%) scale(1.3); filter: drop-shadow(0 0 8px #f00); }
-#crosshair.on i { background: #ff3b3b; }
+#crosshair.on path + path { stroke: #ff2020; }
+#crosshair.on.head path + path { stroke: #ffc21a; }
 
 #hint { position: fixed; left: 50%; top: calc(50% + 52px); transform: translateX(-50%); z-index: 3; margin: 0; white-space: nowrap; font-size: 17px; font-weight: 700; pointer-events: none; }
 
@@ -167,7 +169,7 @@ small { opacity: .75; }
 #gunImg { filter: drop-shadow(0 0 6px rgba(0,0,0,.6)); }
 #gun.go { animation: recoil .12s ease-out; }
 @keyframes recoil { 40% { transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)) translateY(18px) scale(1.04); } }
-#gun.reload { animation: reload 2s ease-in-out; }
+#gun.reload { animation: reload var(--reload, 2s) ease-in-out; }
 @keyframes reload { 20%, 80% { transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)) translateY(45%) rotate(-12deg); } }
 /* Muzzle flash sits on the barrel tip of the supplied pistol image. */
 #muzzle { position: absolute; left: var(--mx, 52.3%); top: var(--my, 1%); width: 90px; height: 90px; transform: translate(-50%, -65%); opacity: 0;
@@ -208,23 +210,19 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 
 /* ==================== 6. SOLO HUD ==================== */
 #fight.solo { touch-action: none; }
-#fire { display: flex; position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: var(--safe-b); z-index: 3; width: 104px; height: 104px; min-width: 0; padding: 0; font-size: 22px; --c: 22px; }
-#ammo { right: auto; left: max(14px, env(safe-area-inset-left)); }
 /* Gun: art kept upright (not rotated), bottom-centre, with its barrel tip (--mx, --my of the image) straight below the
    crosshair. Shots start at that tip and fly to the aim point. */
-#gun { --mx: 51%; --my: 39.5%; --rot: 0deg; --ax: 0; --dy: 20vh; transform-origin: var(--mx) var(--my); width: min(170vw, 800px); bottom: auto;
+#gun { --mx: 50%; --my: 7.8%; --rot: 0deg; --ax: 0; --dy: 17vh; transform-origin: var(--mx) var(--my); width: 42vh; /* sized by height, so the grip always runs off the bottom edge */ bottom: auto;
   left: calc(50% + var(--dy) * var(--ax)); top: calc(50% + var(--dy)); transform: translate(calc(-1 * var(--mx)), calc(-1 * var(--my))) rotate(var(--rot)); }
-.theme-holi #gun { --mx: 46%; --my: 5.7%; --dy: 17vh; width: min(135vw, 640px); }
+#headflash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle, #fff, #ffd84a); opacity: 0; z-index: 4; }
+#headflash.go { animation: headflash .35s ease-out; }
+@keyframes headflash { from { opacity: .85; } to { opacity: 0; } }
+.noflash #headflash { display: none; }
 #crosshair.kick { animation: kick .12s ease-out; }
 @keyframes kick { 40% { transform: translate(-50%, -50%) scale(1.35); } }
-.solo #timer, .solo #hint { display: none; }
+.solo #timer, #hint:empty { display: none; }
 .solo .bar i:has(#frBar) { visibility: hidden; }
 #frHp { min-width: 56px; }
-#tut { position: fixed; left: 50%; bottom: calc(var(--safe-b) + 120px); transform: translateX(-50%); width: min(92vw, var(--maxw)); z-index: 6; display: flex; flex-direction: column; gap: 6px; background: linear-gradient(160deg, var(--navy-3), var(--navy-2)); }
-#tut h3 { font: italic 700 24px var(--display); color: var(--go); }
-#tut p { margin: 0; padding: 0; background: none; font: 500 17px/1.35 var(--body); }
-#tut small { color: var(--dim); font: 700 12px var(--display); letter-spacing: 2px; }
-#tut .dock { margin-top: 6px !important; padding: 0; }
 
 /* ==================== 7. DUEL: lobby, HUD, knockout, result ==================== */
 .code { color: var(--a); letter-spacing: 4px; }
@@ -390,10 +388,8 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 .pausebtn { display: none; }
 .solo .pausebtn { display: grid; place-items: center; align-self: center; width: 46px; height: 46px; min-width: 0; min-height: 0; padding: 10px; border-radius: 14px; background: var(--hudbg); border: 1.5px solid var(--line); box-shadow: none; color: #fff; }
 .pausebtn svg { width: 100%; height: 100%; }
-#fire { width: 100px; height: 100px; min-width: 0; padding: 22px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .75); color: #fff;
-  background: radial-gradient(circle at 50% 35%, #ff6bd0, #b02cff 60%, #5a1ccc); box-shadow: 0 0 26px rgba(214, 70, 255, .8), inset 0 2px 0 rgba(255, 255, 255, .4); }
-#fire svg { width: 100%; height: 100%; }
-#ammo { border-radius: 20px; background: var(--hudbg); box-shadow: inset 0 0 0 2px var(--line), var(--glow); width: 76px; height: 76px; }
+#ammo { border-radius: 20px; background: var(--hudbg); box-shadow: inset 0 0 0 2px var(--line), var(--glow); width: 100px; height: 100px; font-size: 24px; }
+#ammo small { font-size: 14px; opacity: 1; }
 #ammo.low { box-shadow: inset 0 0 0 3px var(--danger); }
 #streak { position: fixed; right: max(14px, env(safe-area-inset-right)); top: calc(var(--safe-t) + 76px); z-index: 3; margin: 0; display: flex; flex-direction: column; align-items: center;
   padding: 6px 14px; border-radius: 16px; background: var(--hudbg); border: 1.5px solid var(--line); }
@@ -422,3 +418,35 @@ input[type=checkbox], input[type=radio] { clip-path: none; }
 .noflash #flash { box-shadow: inset 0 0 90px 40px rgba(0, 0, 0, .75); }
 #muzzle { width: 120px; height: 120px; transform: translate(-50%, -50%); background: radial-gradient(circle, #fff 0 12%, #9ff6ff 24%, #22d3ff 42%, transparent 64%); }
 .theme-holi #muzzle { background: radial-gradient(circle, #fff 0 12%, #ffd0e8 24%, #ff4fa3 42%, transparent 64%); }
+#bigtext.head { font-size: clamp(48px, 15vw, 72px); color: var(--gold); }
+
+/* ==================== 9. HOME: one screen with no scrolling; the gun takes whatever height is left ==================== */
+#home { padding-top: var(--safe-t); gap: 8px; }
+#home > * { flex-shrink: 0; }
+#home h1.logo { font-size: clamp(34px, 11.5vw, 50px); line-height: 48px; letter-spacing: 1px; background: linear-gradient(180deg, #fff 25%, #cfc6ff 52%, #8f7bff 56%, #e9e4ff 85%); -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 2px 0 #3b1fd1) drop-shadow(0 0 1px #22e6ff) drop-shadow(0 0 12px rgba(150, 90, 255, .9)); }
+#home .weapon { flex: 1 1 0; min-height: 110px; max-height: 420px; flex-direction: row; justify-content: space-between; }
+#homeGun { flex: 1; width: 0; min-width: 0; height: 100%; max-height: none; object-fit: contain; filter: drop-shadow(0 0 16px var(--beam));
+  -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent); } /* the art ends mid-grip: fade it out */
+.locked #homeGun { filter: brightness(.7) drop-shadow(0 0 12px var(--beam)); }
+.arrow { min-width: 0; width: 56px; height: 72px; padding: 10px; border: 0; background: none; box-shadow: none; color: #fff; }
+.arrow svg { width: 100%; height: 100%; filter: drop-shadow(0 0 8px var(--beam)); }
+#home .tag { margin: 0; padding: 4px 26px; } #home .tag small { opacity: 1; font-weight: 700; letter-spacing: 1px; }
+.specs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(100%, var(--maxw)); }
+.specs span { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 12px; background: rgba(10, 6, 40, .55); border: 1px solid var(--line); }
+.specs small { font: 700 10px var(--display); letter-spacing: .5px; } .specs b { font: 700 17px var(--display); }
+#home .strip { padding: 8px var(--pad); }
+#btnGun { width: min(100%, var(--maxw)); } #btnGun:disabled { opacity: .75; background: rgba(255, 255, 255, .1); }
+#home .dock { padding-top: 0; gap: 6px; margin-top: 0 !important; } #home .tabs { margin-top: 0; }
+#btnSolo { border-radius: 0; font-size: 30px; letter-spacing: 4px; clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 50%, calc(100% - 26px) 100%, 26px 100%, 0 50%) !important; }
+#btnSolo:focus-visible { outline: 0; text-decoration: underline; } /* the angled ends would cut an outline off */
+.seethru .bar, .seethru .pausebtn, .seethru #streak { background: none !important; border-color: transparent !important; box-shadow: none !important; text-shadow: 0 0 4px #000, 0 0 4px #000; }
+
+/* notices above the play buttons: in-app browser warning, first-game safety note */
+#notices { width: min(100%, var(--maxw)); display: flex; flex-direction: column; gap: 8px; } #notices:not(:has(> :not(.hidden))) { display: none; }
+#inapp { font: 600 15px/1.3 var(--body); } #inapp .row3 { margin-top: 8px; width: 100%; } #inapp a { display: grid; place-items: center; text-decoration: none; }
+#safenote { margin: 0; padding: 0; background: none; font: 500 14px/1.3 var(--body); text-align: center; }
+#btnNoteRules { all: unset; color: var(--info); text-decoration: underline; cursor: pointer; padding: 6px 0; } #btnNoteRules:focus-visible { outline: 2px solid var(--info); }
+#dareOwn { width: 100%; margin: 8px 0; }
+#duel > *, #lobby > * { flex-shrink: 0; } /* notices or a custom dare: scroll, never squash */
+#dareSel { min-width: 0; max-width: 72%; }
